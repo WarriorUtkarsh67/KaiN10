@@ -1,0 +1,659 @@
+import React, { useState, useEffect } from 'react';
+import { MotionConfig, AnimatePresence, motion } from 'motion/react';
+import { AppTab, UserProfile, ChatMessage, ChatAttachment, DirectConversation, FriendRequest, isUserTrulyOnline } from './types';
+import { LoginScreen } from './components/LoginScreen';
+import { PublicRoom } from './components/PublicRoom';
+import { ChatsTab } from './components/ChatsTab';
+import { DirectChatRoom } from './components/DirectChatRoom';
+import { MeProfileTab } from './components/MeProfileTab';
+import { DesktopSidebar } from './components/DesktopSidebar';
+import { DesktopMiddleList } from './components/DesktopMiddleList';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { UserProfileCardModal } from './components/UserProfileCardModal';
+import { LiquidBackground } from './components/LiquidBackground';
+import { sound } from './utils/sound';
+import {
+  publishClass10Message,
+  subscribeToClass10Messages,
+  publishDirectMessage,
+  subscribeToDirectMessages,
+  subscribeToRegisteredUsers,
+  subscribeToUserChats,
+  subscribeToAuthState,
+  subscribeToIncomingFriendRequests,
+  subscribeToOutgoingFriendRequests,
+  updateUserProfileInFirestore,
+  createOrGetDirectChatDoc,
+  logoutUser,
+  sendHeartbeat,
+  setUserPresence,
+  removeFriend,
+  toggleBlockUser,
+  sendFriendRequest,
+} from './firebase';
+
+export default function App() {
+  // 1. Current authenticated user state (managed with real Firebase Auth)
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
+    try {
+      const saved = localStorage.getItem('kai_n10_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  // 2. Navigation State
+  const [currentTab, setCurrentTab] = useState<AppTab>('public');
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [selectedProfileUser, setSelectedProfileUser] = useState<UserProfile | null>(null);
+
+  // 3. Real Users from Firestore (NO fake dummy contacts)
+  const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
+
+  // 4. Friend Requests State
+  const [incomingFriendRequests, setIncomingFriendRequests] = useState<FriendRequest[]>([]);
+
+  // 5. Real Messages from Firestore (NO fake dummy messages)
+  const [publicMessages, setPublicMessages] = useState<ChatMessage[]>([]);
+  const [directConversations, setDirectConversations] = useState<DirectConversation[]>([]);
+  const [dmMessageMap, setDmMessageMap] = useState<Record<string, ChatMessage[]>>({});
+  const [sentFriendRequests, setSentFriendRequests] = useState<string[]>(() => {
+    try {
+      const savedUser = localStorage.getItem('kai_n10_user');
+      if (savedUser) {
+        const u = JSON.parse(savedUser);
+        const stored = localStorage.getItem(`kai_sent_reqs_${u.username}`);
+        return stored ? JSON.parse(stored) : [];
+      }
+      return [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Real Firebase Auth listener
+  useEffect(() => {
+    const unsubscribeAuth = subscribeToAuthState((user) => {
+      if (user) {
+        setCurrentUser(user);
+        localStorage.setItem('kai_n10_user', JSON.stringify(user));
+      } else {
+        // If logged out
+        setCurrentUser(null);
+        localStorage.removeItem('kai_n10_user');
+      }
+    });
+
+    // Check if stored local session actually exists in Firestore
+    if (currentUser) {
+      import('./firebase').then(({ db }) => {
+        import('firebase/firestore').then(({ doc, getDoc }) => {
+          getDoc(doc(db, 'users', currentUser.id.toLowerCase()))
+            .then((snap) => {
+              if (!snap.exists()) {
+                handleLogout();
+              }
+            })
+            .catch(() => {});
+        });
+      });
+    }
+
+    return () => {
+      unsubscribeAuth();
+    };
+  }, []);
+
+  // Real-time Firestore subscription to ALL registered users
+  useEffect(() => {
+    const unsubscribeUsers = subscribeToRegisteredUsers((users) => {
+      setRegisteredUsers(users);
+
+      // Keep currentUser's friends array updated when database changes
+      if (currentUser) {
+        const freshSelf = users.find(
+          (u) => u.username.toLowerCase() === currentUser.username.toLowerCase()
+        );
+        if (freshSelf && freshSelf.friends) {
+          setCurrentUser((prev) => (prev ? { ...prev, friends: freshSelf.friends } : null));
+        }
+      }
+    });
+
+    return () => {
+      unsubscribeUsers();
+    };
+  }, [currentUser?.username]);
+
+  // Real-time Firestore subscription to incoming friend requests
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const unsubscribeReqs = subscribeToIncomingFriendRequests(
+      currentUser.username,
+      (reqs) => {
+        setIncomingFriendRequests(reqs);
+      }
+    );
+
+    return () => {
+      unsubscribeReqs();
+    };
+  }, [currentUser?.username]);
+
+  // Real-time Firestore subscription to outgoing friend requests sent by this user
+  useEffect(() => {
+    if (!currentUser?.username) return;
+
+    const unsubscribeOutgoing = subscribeToOutgoingFriendRequests(
+      currentUser.username,
+      (outgoing) => {
+        setSentFriendRequests((prev) => {
+          const merged = Array.from(new Set([...prev, ...outgoing]));
+          if (currentUser?.username) {
+            localStorage.setItem(`kai_sent_reqs_${currentUser.username}`, JSON.stringify(merged));
+          }
+          return merged;
+        });
+      }
+    );
+
+    return () => {
+      unsubscribeOutgoing();
+    };
+  }, [currentUser?.username]);
+
+  const handleAddFriendOptimistic = (targetUsername: string) => {
+    const targetLower = targetUsername.toLowerCase().trim();
+    setSentFriendRequests((prev) => {
+      if (prev.includes(targetLower)) return prev;
+      const next = [...prev, targetLower];
+      if (currentUser?.username) {
+        localStorage.setItem(`kai_sent_reqs_${currentUser.username}`, JSON.stringify(next));
+      }
+      return next;
+    });
+  };
+
+  // Real-Time Firestore subscription to Class 10 public room messages
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const unsubscribePublic = subscribeToClass10Messages((liveMessages) => {
+      setPublicMessages(liveMessages);
+    });
+
+    return () => {
+      unsubscribePublic();
+    };
+  }, [currentUser]);
+
+  // Real-Time Firestore subscription to user's real direct chats
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const unsubscribeChats = subscribeToUserChats(currentUser.id, (realChats) => {
+      const uniqueChats = Array.from(
+        new Map(realChats.map((c) => [c.id, c])).values()
+      );
+      setDirectConversations(uniqueChats);
+      if (uniqueChats.length > 0 && !activeChatId) {
+        setActiveChatId(uniqueChats[0].id);
+      }
+    });
+
+    return () => {
+      unsubscribeChats();
+    };
+  }, [currentUser, activeChatId]);
+
+  // Real-time Firestore subscription to active direct chat messages
+  useEffect(() => {
+    if (!currentUser || !activeChatId) return;
+
+    const unsubscribeDm = subscribeToDirectMessages(activeChatId, (liveDmMessages) => {
+      setDmMessageMap((prevMap) => ({
+        ...prevMap,
+        [activeChatId]: liveDmMessages,
+      }));
+    });
+
+    return () => {
+      unsubscribeDm();
+    };
+  }, [currentUser, activeChatId]);
+
+  // Login handler
+  const handleLoginSuccess = (user: UserProfile) => {
+    setCurrentUser(user);
+    localStorage.setItem('kai_n10_user', JSON.stringify(user));
+    sendHeartbeat(user.username);
+    sound.playSend();
+  };
+
+  // Real Presence: keep heartbeat active while logged in, handle tab visibility and beforeunload
+  useEffect(() => {
+    if (!currentUser?.username) return;
+
+    const username = currentUser.username;
+    // Initial heartbeat
+    sendHeartbeat(username);
+
+    // Heartbeat every 25 seconds
+    const interval = setInterval(() => {
+      sendHeartbeat(username);
+    }, 25000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat(username);
+      }
+    };
+
+    const handleBeforeUnload = () => {
+      setUserPresence(username, false);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [currentUser?.username]);
+
+  // Shared session cleanup for logout and account deletion
+  const performLogout = async (skipPresence: boolean) => {
+    const userToSignOut = skipPresence ? undefined : currentUser?.id;
+    try {
+      await logoutUser(userToSignOut);
+    } catch (err) {
+      console.warn('Logout error:', err);
+    }
+    setCurrentUser(null);
+    setCurrentTab('public');
+    setActiveChatId(null);
+    setDirectConversations([]);
+    setDmMessageMap({});
+    setIncomingFriendRequests([]);
+    setSentFriendRequests([]);
+    setSelectedProfileUser(null);
+    localStorage.removeItem('kai_n10_user');
+  };
+
+  // Logout handler (Real Firebase signOut and set offline)
+  const handleLogout = async () => {
+    await performLogout(false);
+  };
+
+  // Account deleted handler (skips presence write on deleted Firestore document)
+  const handleAccountDeleted = async () => {
+    await performLogout(true);
+  };
+
+  // Send message in Public Class 10 room (Real Firestore only)
+  const handleSendPublicMessage = async (text: string, attachment?: ChatAttachment) => {
+    if (!currentUser) return;
+
+    const newMsg: ChatMessage = {
+      id: `msg-${Date.now()}`,
+      text,
+      senderId: currentUser.id,
+      senderName: currentUser.username,
+      senderAvatarColor: currentUser.avatarColor,
+      senderAvatarUrl: currentUser.avatarUrl,
+      targetId: 'class-10',
+      createdAt: new Date().toISOString(),
+      ...attachment,
+    };
+
+    // Optimistic local update
+    setPublicMessages((prev) => [...prev, newMsg]);
+    sound.playSend();
+
+    // Publish to real Firestore collection
+    publishClass10Message(newMsg).catch((err) => {
+      console.warn('Firestore publish notice:', err);
+    });
+  };
+
+  // Send message in Direct Chat (Real Firestore only)
+  const handleSendDirectMessage = async (chatId: string, text: string, attachment?: ChatAttachment) => {
+    if (!currentUser) return;
+
+    const newMsg: ChatMessage = {
+      id: `msg-dm-${Date.now()}`,
+      text,
+      senderId: currentUser.id,
+      senderName: currentUser.username,
+      senderAvatarColor: currentUser.avatarColor,
+      senderAvatarUrl: currentUser.avatarUrl,
+      targetId: chatId,
+      createdAt: new Date().toISOString(),
+      ...attachment,
+    };
+
+    setDmMessageMap((prev) => ({
+      ...prev,
+      [chatId]: [...(prev[chatId] || []), newMsg],
+    }));
+
+    sound.playSend();
+
+    // Publish to real Firestore collection
+    publishDirectMessage(chatId, newMsg).catch((err) => {
+      console.warn('Firestore DM publish notice:', err);
+    });
+  };
+
+  // Update profile handler (persisted to Firestore by stable doc id)
+  const handleUpdateUser = async (updated: Partial<UserProfile>) => {
+    if (!currentUser) return;
+    const next = { ...currentUser, ...updated };
+    setCurrentUser(next);
+    localStorage.setItem('kai_n10_user', JSON.stringify(next));
+    try {
+      await updateUserProfileInFirestore(currentUser.id, updated);
+    } catch (err) {
+      console.warn('Update user in firestore notice:', err);
+    }
+  };
+
+  const handleOpenProfileCard = (user: UserProfile) => {
+    setSelectedProfileUser(user);
+  };
+
+  const handleRemoveFriendAction = async (targetUsername: string) => {
+    if (!currentUser) return;
+    try {
+      await removeFriend(currentUser.username, targetUsername);
+      const nextFriends = (currentUser.friends || []).filter(
+        (f) => f.toLowerCase() !== targetUsername.toLowerCase()
+      );
+      handleUpdateUser({ friends: nextFriends });
+    } catch (err) {
+      console.warn('removeFriend error:', err);
+    }
+  };
+
+  const handleToggleBlockAction = async (targetUsername: string, isBlocked: boolean) => {
+    if (!currentUser) return;
+    try {
+      await toggleBlockUser(currentUser.username, targetUsername, isBlocked);
+      const targetLower = targetUsername.toLowerCase();
+      const currentBlocked = currentUser.blockedUsers || [];
+      const nextBlocked = isBlocked
+        ? currentBlocked.filter((b) => b !== targetLower)
+        : [...currentBlocked, targetLower];
+      const nextFriends = (currentUser.friends || []).filter(
+        (f) => f.toLowerCase() !== targetLower
+      );
+      handleUpdateUser({ blockedUsers: nextBlocked, friends: nextFriends });
+    } catch (err) {
+      console.warn('toggleBlockUser error:', err);
+    }
+  };
+
+  const handleAddFriendFromCard = async (targetUser: UserProfile) => {
+    if (!currentUser) return;
+    try {
+      await sendFriendRequest(currentUser, targetUser.username);
+      handleAddFriendOptimistic(targetUser.username);
+    } catch (err) {
+      console.warn('sendFriendRequest error:', err);
+    }
+  };
+
+
+
+  // Start direct chat with any registered user from Firestore
+  const handleStartChatWithUser = async (targetUser: UserProfile) => {
+    if (!currentUser) return;
+    if (currentUser.username.toLowerCase() === targetUser.username.toLowerCase()) return;
+
+    const chatId = await createOrGetDirectChatDoc(currentUser, targetUser);
+    setActiveChatId(chatId);
+    setCurrentTab('chats');
+  };
+
+  const unreadCountTotal = directConversations.reduce((sum, c) => sum + c.unreadCount, 0);
+
+  // If not logged in: Show Login Screen over LiquidBackground
+  if (!currentUser) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <div className="relative min-h-screen w-screen overflow-hidden text-[#F5F5F7]">
+          <LiquidBackground />
+          <div className="relative z-10">
+            <LoginScreen onLoginSuccess={handleLoginSuccess} />
+          </div>
+        </div>
+      </MotionConfig>
+    );
+  }
+
+  const activeConversation = directConversations.find((c) => c.id === activeChatId) || directConversations[0];
+  // Real online count: only count users who are actively online with a recent heartbeat
+  const onlineCount = Math.max(
+    1,
+    registeredUsers.filter((u) => isUserTrulyOnline(u, currentUser.username)).length
+  );
+
+  const desktopTransitionKey =
+    currentTab === 'chats'
+      ? `chats-${activeConversation?.id || 'none'}`
+      : currentTab;
+
+  const mobileTransitionKey =
+    currentTab === 'chats' && activeChatId && activeConversation
+      ? `chats-${activeConversation.id}`
+      : currentTab;
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="relative h-screen w-screen text-[#F5F5F7] font-sans overflow-hidden flex flex-col select-none">
+        <LiquidBackground />
+
+        {/* ======================= DESKTOP 3-COLUMN GLASS SHELL (PC >= md) ======================= */}
+        <div className="relative z-10 hidden md:flex h-full w-full max-w-[1100px] mx-auto p-4 lg:p-6 gap-4 overflow-hidden">
+          {/* Left Column: Glass Navigation Sidebar */}
+          <DesktopSidebar
+            currentTab={currentTab}
+            onSelectTab={setCurrentTab}
+            currentUser={currentUser}
+            unreadCountTotal={unreadCountTotal + incomingFriendRequests.length}
+            onLogout={handleLogout}
+          />
+
+          {/* Middle Column: Real Registered Members Roster or Real Chats List */}
+          <DesktopMiddleList
+            currentTab={currentTab}
+            conversations={directConversations}
+            registeredUsers={registeredUsers}
+            currentUser={currentUser}
+            activeChatId={activeChatId}
+            incomingRequests={incomingFriendRequests}
+            onSelectChat={(id) => {
+              setActiveChatId(id);
+            }}
+            onStartChatWithUser={handleStartChatWithUser}
+            onlineCount={onlineCount}
+            sentRequests={sentFriendRequests}
+            onAddFriend={handleAddFriendOptimistic}
+            onInspectUser={handleOpenProfileCard}
+          />
+
+          {/* Right Column: Main Glass Chat / Profile Panel */}
+          <div className="flex-1 min-w-0 h-full glass-panel overflow-hidden flex flex-col">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={desktopTransitionKey}
+                initial={{ opacity: 0, x: 16 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, scale: 0.98 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                className="flex-1 h-full w-full flex flex-col overflow-hidden"
+              >
+                {currentTab === 'public' && (
+                  <PublicRoom
+                    currentUser={currentUser}
+                    messages={publicMessages}
+                    onSendMessage={handleSendPublicMessage}
+                    onlineCount={onlineCount}
+                    registeredUsers={registeredUsers}
+                    onInspectUser={handleOpenProfileCard}
+                  />
+                )}
+
+                {currentTab === 'chats' && (
+                  activeConversation ? (
+                    <DirectChatRoom
+                      conversation={activeConversation}
+                      currentUser={currentUser}
+                      messages={dmMessageMap[activeConversation.id] || []}
+                      onSendMessage={(text, attachment) => handleSendDirectMessage(activeConversation.id, text, attachment)}
+                      registeredUsers={registeredUsers}
+                      onInspectUser={handleOpenProfileCard}
+                      isParticipantOnline={isUserTrulyOnline(
+                        registeredUsers.find(
+                          (u) =>
+                            u.id.toLowerCase() === activeConversation.participantId.toLowerCase() ||
+                            u.username.toLowerCase() === activeConversation.participantName.toLowerCase()
+                        ),
+                        currentUser.username
+                      )}
+                    />
+                  ) : (
+                    <div className="flex-1 flex flex-col items-center justify-center text-xs text-[#F5F5F7]/60 p-6 space-y-2">
+                      <p className="text-sm font-semibold text-[#F5F5F7]">No active direct chat selected.</p>
+                      <p className="text-[#F5F5F7]/55 max-w-xs text-center leading-relaxed">
+                        Select a confirmed friend from the list or send a friend request to start an encrypted direct conversation.
+                      </p>
+                    </div>
+                  )
+                )}
+
+                {currentTab === 'me' && (
+                  <MeProfileTab
+                    currentUser={currentUser}
+                    onUpdateUser={handleUpdateUser}
+                    onLogout={handleLogout}
+                    onAccountDeleted={handleAccountDeleted}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </div>
+
+        {/* ======================= MOBILE VIEW (Phones < md) ======================= */}
+        <div className="relative z-10 flex md:hidden flex-col h-full w-full p-2.5 gap-2 overflow-hidden">
+          {/* Active Tab Glass Panel */}
+          <div className="flex-1 min-h-0 glass-panel overflow-hidden relative flex flex-col">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={mobileTransitionKey}
+                initial={{ opacity: 0, x: 16 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, scale: 0.98 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="flex-1 h-full w-full flex flex-col overflow-hidden"
+              >
+                {currentTab === 'public' && (
+                  <PublicRoom
+                    currentUser={currentUser}
+                    messages={publicMessages}
+                    onSendMessage={handleSendPublicMessage}
+                    onlineCount={onlineCount}
+                    registeredUsers={registeredUsers}
+                    onInspectUser={handleOpenProfileCard}
+                  />
+                )}
+
+                {currentTab === 'chats' && (
+                  activeChatId && activeConversation ? (
+                    <DirectChatRoom
+                      conversation={activeConversation}
+                      currentUser={currentUser}
+                      messages={dmMessageMap[activeConversation.id] || []}
+                      onSendMessage={(text, attachment) => handleSendDirectMessage(activeConversation.id, text, attachment)}
+                      onBack={() => setActiveChatId(null)}
+                      registeredUsers={registeredUsers}
+                      onInspectUser={handleOpenProfileCard}
+                      isParticipantOnline={isUserTrulyOnline(
+                        registeredUsers.find(
+                          (u) =>
+                            u.id.toLowerCase() === activeConversation.participantId.toLowerCase() ||
+                            u.username.toLowerCase() === activeConversation.participantName.toLowerCase()
+                        ),
+                        currentUser.username
+                      )}
+                    />
+                  ) : (
+                    <ChatsTab
+                      conversations={directConversations}
+                      registeredUsers={registeredUsers}
+                      currentUser={currentUser}
+                      activeChatId={activeChatId}
+                      incomingRequests={incomingFriendRequests}
+                      onSelectChat={(id) => {
+                        setActiveChatId(id);
+                      }}
+                      onStartChatWithUser={handleStartChatWithUser}
+                      sentRequests={sentFriendRequests}
+                      onAddFriend={handleAddFriendOptimistic}
+                      onInspectUser={handleOpenProfileCard}
+                    />
+                  )
+                )}
+
+                {currentTab === 'me' && (
+                  <MeProfileTab
+                    currentUser={currentUser}
+                    onUpdateUser={handleUpdateUser}
+                    onLogout={handleLogout}
+                    onAccountDeleted={handleAccountDeleted}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          {/* Floating Mobile Bottom Navigation Dock (Hidden inside active mobile DM) */}
+          {!(currentTab === 'chats' && activeChatId && activeConversation) && (
+            <MobileBottomNav
+              currentTab={currentTab}
+              onSelectTab={(tab) => {
+                setCurrentTab(tab);
+                if (tab === 'chats') {
+                  setActiveChatId(null);
+                }
+              }}
+              unreadCountTotal={unreadCountTotal + incomingFriendRequests.length}
+            />
+          )}
+        </div>
+
+        {/* User Profile Card Modal */}
+        <AnimatePresence>
+          {selectedProfileUser && (
+            <UserProfileCardModal
+              targetUser={selectedProfileUser}
+              currentUser={currentUser}
+              allUsers={registeredUsers}
+              onClose={() => setSelectedProfileUser(null)}
+              onAddFriend={handleAddFriendFromCard}
+              onRemoveFriend={handleRemoveFriendAction}
+              onToggleBlock={handleToggleBlockAction}
+              onStartChat={handleStartChatWithUser}
+              sentRequests={sentFriendRequests}
+            />
+          )}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
+  );
+}

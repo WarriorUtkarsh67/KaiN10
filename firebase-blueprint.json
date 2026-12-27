@@ -1,0 +1,81 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Registered N10 member profile and credentials",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "username": { "type": "string", "description": "Member display username", "maxLength": 32 },
+        "usernameLower": { "type": "string", "description": "Normalized lowercase username", "maxLength": 32 },
+        "avatarColor": { "type": "string", "description": "Hex avatar background color" },
+        "avatarUrl": { "type": "string", "description": "Profile image URL or data URL" },
+        "classBadge": { "type": "string", "description": "Class identifier badge", "maxLength": 32 },
+        "status": { "type": "string", "description": "Current status" },
+        "isOnline": { "type": "boolean", "description": "Live presence indicator" },
+        "lastSeen": { "type": "string", "format": "date-time" },
+        "bio": { "type": "string", "description": "Optional member status note", "maxLength": 160 },
+        "friends": { "type": "array", "description": "List of confirmed friend usernames" },
+        "blockedUsers": { "type": "array", "description": "List of blocked usernames" },
+        "passwordHash": { "type": "string", "description": "SHA-256 hashed password" },
+        "securityQuestion": { "type": "string", "description": "Optional password recovery question", "maxLength": 160 },
+        "securityAnswerHash": { "type": "string", "description": "SHA-256 hashed normalized answer" },
+        "recoveryCodeHash": { "type": "string", "description": "SHA-256 hashed one-time recovery code" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "usernameLower", "classBadge"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Chat message sent in public Class 10 room or direct chat",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique message ID" },
+        "text": { "type": "string", "description": "Message textual body", "maxLength": 2000 },
+        "senderId": { "type": "string", "description": "UID or username of author" },
+        "senderName": { "type": "string", "description": "Username of author", "maxLength": 32 },
+        "senderAvatarColor": { "type": "string", "description": "Avatar color of author" },
+        "targetId": { "type": "string", "description": "Room ID or Chat ID" },
+        "imageUrl": { "type": "string", "description": "Uploaded image URL" },
+        "attachmentUrl": { "type": "string", "description": "Uploaded image URL" },
+        "attachmentName": { "type": "string", "description": "Original image filename", "maxLength": 255 },
+        "attachmentType": { "type": "string", "enum": ["image", "sticker"] },
+        "sticker": { "type": "string", "description": "Sticker glyph or identifier", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "text", "senderId", "senderName", "targetId", "createdAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Friend request between two users",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Request document ID" },
+        "fromUsername": { "type": "string", "description": "Username of sender" },
+        "fromAvatarColor": { "type": "string", "description": "Avatar color of sender" },
+        "toUsername": { "type": "string", "description": "Username of recipient" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromUsername", "toUsername", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Public channel messages (e.g. Class 10)"
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Direct private conversation messages"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles and friends list"
+    },
+    "/friend_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Friend requests"
+    }
+  }
+}

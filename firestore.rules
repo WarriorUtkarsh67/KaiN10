@@ -1,0 +1,204 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper: Validate document IDs against path poisoning and excessive lengths
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Helper: Optional auth gate.
+    // IMPORTANT: Enable Email/Password (or Anonymous) Auth in
+    // Firebase Console -> Authentication -> Sign-in method FIRST,
+    // then replace `return true;` below with `return request.auth != null;`
+    // (and enable owner/participant checks marked in comments below).
+    // Turning on `request.auth != null` before enabling Auth in the console
+    // will lock out all username/password users who do not yet have a Firebase Auth token.
+    function isAllowedSession() {
+      return true;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalList(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is list && data[field].size() <= maxLen);
+    }
+
+    function isValidUserPayload(data) {
+      return data.keys().hasAll(['uid', 'username', 'usernameLower', 'classBadge'])
+        && data.keys().hasOnly([
+          'uid', 'username', 'usernameLower', 'passwordHash',
+          'avatarColor', 'avatarUrl', 'classBadge', 'status',
+          'isOnline', 'lastSeen', 'bio', 'friends', 'blockedUsers',
+          'createdAt', 'securityQuestion', 'securityAnswerHash',
+          'recoveryCodeHash'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && data.usernameLower is string && data.usernameLower.size() >= 1 && data.usernameLower.size() <= 32
+        && data.classBadge is string && data.classBadge.size() >= 1 && data.classBadge.size() <= 32
+        && isValidOptionalString(data, 'passwordHash', 128)
+        && isValidOptionalString(data, 'avatarColor', 32)
+        && isValidOptionalString(data, 'avatarUrl', 400000)
+        && isValidOptionalString(data, 'status', 32)
+        && isValidOptionalString(data, 'lastSeen', 64)
+        && isValidOptionalString(data, 'bio', 160)
+        && isValidOptionalString(data, 'createdAt', 64)
+        && isValidOptionalString(data, 'securityQuestion', 160)
+        && isValidOptionalString(data, 'securityAnswerHash', 128)
+        && isValidOptionalString(data, 'recoveryCodeHash', 128)
+        && (!( 'isOnline' in data ) || data.isOnline is bool)
+        && isValidOptionalList(data, 'friends', 200)
+        && isValidOptionalList(data, 'blockedUsers', 200);
+    }
+
+    function isValidMessagePayload(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'targetId', 'createdAt'])
+        && data.keys().hasOnly([
+          'text', 'senderId', 'senderName', 'senderAvatarColor',
+          'senderAvatarUrl', 'targetId', 'createdAt', 'imageUrl',
+          'attachmentUrl', 'attachmentName', 'attachmentType',
+          'sticker'
+        ])
+        && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 32
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+        && isValidOptionalString(data, 'text', 2000)
+        && isValidOptionalString(data, 'senderAvatarColor', 32)
+        && isValidOptionalString(data, 'senderAvatarUrl', 400000)
+        && isValidOptionalString(data, 'imageUrl', 900000)
+        && isValidOptionalString(data, 'attachmentUrl', 900000)
+        && isValidOptionalString(data, 'attachmentName', 255)
+        && isValidOptionalString(data, 'sticker', 64)
+        && (!( 'attachmentType' in data )
+          || data.attachmentType == null
+          || data.attachmentType in ['image', 'sticker']);
+    }
+
+    function isValidChatPayload(data) {
+      return data.keys().hasOnly([
+          'id', 'participantIds', 'participantNames',
+          'participantColors', 'participantAvatarUrls',
+          'createdAt', 'lastMessageText', 'lastMessageTime'
+        ])
+        && isValidOptionalString(data, 'id', 128)
+        && isValidOptionalList(data, 'participantIds', 10)
+        && isValidOptionalList(data, 'participantNames', 10)
+        && isValidOptionalList(data, 'participantColors', 10)
+        && isValidOptionalList(data, 'participantAvatarUrls', 10)
+        && isValidOptionalString(data, 'createdAt', 64)
+        && isValidOptionalString(data, 'lastMessageText', 500)
+        && isValidOptionalString(data, 'lastMessageTime', 64);
+    }
+
+    function isValidFriendRequestPayload(data) {
+      return data.keys().hasAll(['id', 'fromUsername', 'fromUsernameLower', 'toUsername', 'toUsernameLower', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'fromUsername', 'fromUsernameLower',
+          'fromAvatarColor', 'fromAvatarUrl',
+          'toUsername', 'toUsernameLower', 'status', 'createdAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.fromUsername is string && data.fromUsername.size() >= 1 && data.fromUsername.size() <= 32
+        && data.fromUsernameLower is string && data.fromUsernameLower.size() >= 1 && data.fromUsernameLower.size() <= 32
+        && data.toUsername is string && data.toUsername.size() >= 1 && data.toUsername.size() <= 32
+        && data.toUsernameLower is string && data.toUsernameLower.size() >= 1 && data.toUsernameLower.size() <= 32
+        && data.status in ['pending', 'accepted', 'declined']
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+        && isValidOptionalString(data, 'fromAvatarColor', 32)
+        && isValidOptionalString(data, 'fromAvatarUrl', 400000);
+    }
+
+    // Users collection
+    match /users/{userId} {
+      allow list: if isAllowedSession();
+      allow get: if isAllowedSession() && isValidId(userId);
+      allow create: if isAllowedSession() && isValidId(userId) && isValidUserPayload(request.resource.data);
+      // After enabling Firebase Auth, tighten to:
+      // allow update, delete: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow update: if isAllowedSession()
+        && isValidId(userId)
+        && isValidUserPayload(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'username', 'usernameLower', 'passwordHash', 'avatarColor',
+          'avatarUrl', 'classBadge', 'status', 'isOnline', 'lastSeen',
+          'bio', 'friends', 'blockedUsers', 'securityQuestion',
+          'securityAnswerHash', 'recoveryCodeHash'
+        ]);
+      allow delete: if isAllowedSession() && isValidId(userId);
+    }
+
+    // Direct chats (actual participant field is `participantIds`)
+    match /chats/{chatId} {
+      allow list: if isAllowedSession();
+      allow get: if isAllowedSession() && isValidId(chatId);
+      allow create: if isAllowedSession()
+        && isValidId(chatId)
+        && isValidChatPayload(request.resource.data)
+        && ('participantIds' in request.resource.data)
+        && request.resource.data.participantIds.size() == 2;
+      allow update: if isAllowedSession()
+        && isValidId(chatId)
+        && isValidChatPayload(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'participantNames', 'participantColors', 'participantAvatarUrls',
+          'lastMessageText', 'lastMessageTime'
+        ]);
+      allow delete: if isAllowedSession() && isValidId(chatId);
+
+      // Messages inside direct chats
+      match /messages/{messageId} {
+        allow list: if isAllowedSession();
+        allow get: if isAllowedSession() && isValidId(messageId);
+        allow create: if isAllowedSession()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && isValidMessagePayload(request.resource.data)
+          && request.resource.data.targetId == chatId;
+        allow delete: if isAllowedSession() && isValidId(chatId) && isValidId(messageId);
+      }
+    }
+
+    // Public Class 10 room messages
+    match /rooms/{roomId}/messages/{messageId} {
+      allow list: if isAllowedSession();
+      allow get: if isAllowedSession() && isValidId(messageId);
+      allow create: if isAllowedSession()
+        && isValidId(roomId)
+        && isValidId(messageId)
+        && isValidMessagePayload(request.resource.data)
+        && request.resource.data.targetId == roomId;
+      allow delete: if isAllowedSession() && isValidId(roomId) && isValidId(messageId);
+    }
+
+    // Friend requests
+    match /friend_requests/{requestId} {
+      allow list: if isAllowedSession();
+      allow get: if isAllowedSession() && isValidId(requestId);
+      allow create: if isAllowedSession()
+        && isValidId(requestId)
+        && isValidFriendRequestPayload(request.resource.data);
+      allow update: if isAllowedSession()
+        && isValidId(requestId)
+        && isValidFriendRequestPayload(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if isAllowedSession() && isValidId(requestId);
+    }
+
+    // Default deny for everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
