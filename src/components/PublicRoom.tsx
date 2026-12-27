@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Paperclip, Send, CheckCheck, Loader2, AlertCircle, Smile, X } from 'lucide-react';
+import { Paperclip, Send, CheckCheck, Loader2, AlertCircle, Smile, X, Menu } from 'lucide-react';
 import { ChatMessage, ChatAttachment, UserProfile, isCreator } from '../types';
 import { CreatorBadge } from './CreatorBadge';
 import { StickerPicker } from './StickerPicker';
@@ -14,6 +14,7 @@ interface PublicRoomProps {
   onlineCount?: number;
   registeredUsers?: UserProfile[];
   onInspectUser?: (user: UserProfile) => void;
+  onOpenDrawer?: () => void;
 }
 
 export const PublicRoom: React.FC<PublicRoomProps> = ({
@@ -23,6 +24,7 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
   onlineCount = 28,
   registeredUsers = [],
   onInspectUser,
+  onOpenDrawer,
 }) => {
   const [inputText, setInputText] = useState('');
   const [isUploadingFile, setIsUploadingFile] = useState(false);
@@ -174,20 +176,30 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
       />
 
       {/* 1. Header: 64px glass header with online status */}
-      <header className="h-16 px-4 sm:px-6 shrink-0 glass-header flex items-center justify-between z-10 select-none">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-white/10 border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center text-[#64D2FF] font-bold text-xs shrink-0 select-none">
+      <header className="h-14 sm:h-16 px-3 sm:px-5 shrink-0 glass-header flex items-center justify-between gap-2 z-10 select-none">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          {onOpenDrawer && (
+            <button
+              type="button"
+              onClick={onOpenDrawer}
+              className="w-9 h-9 -ml-1 rounded-full glass-btn-ghost flex items-center justify-center md:hidden cursor-pointer shrink-0"
+              aria-label="Open Class 10 menu"
+            >
+              <Menu className="w-[18px] h-[18px]" />
+            </button>
+          )}
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/10 border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] flex items-center justify-center text-[#64D2FF] font-bold text-xs shrink-0 select-none">
             N10
           </div>
-          <div className="flex items-center gap-2.5 min-w-0">
-            <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-[#F5F5F7] truncate">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-[15px] sm:text-[16px] font-semibold tracking-[-0.02em] text-[#F5F5F7] truncate">
               Class 10
             </h2>
             {/* Real Online Indicator */}
-            <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#30D158]/15 border border-[#30D158]/30 shrink-0 select-none">
-              <span className="w-2 h-2 rounded-full online-glow"></span>
+            <div className="flex items-center gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-full bg-[#30D158]/15 border border-[#30D158]/30 shrink-0 select-none">
+              <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full online-glow"></span>
               <span className="text-[11px] font-semibold text-[#30D158]">
-                {onlineCount} Online
+                {onlineCount} <span className="hidden sm:inline">Online</span>
               </span>
             </div>
           </div>
@@ -199,7 +211,7 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
       </header>
 
       {/* 2. Chat Area: Scrolling messages */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-3.5">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4 sm:py-5 space-y-3">
         {/* Date divider */}
         <div className="flex items-center justify-center my-3">
           <span className="px-3.5 py-1 rounded-full text-[11px] font-medium text-[#F5F5F7]/65 glass-pill select-none">
@@ -300,7 +312,7 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
                 </div>
               ) : (
                 <div
-                  className={`max-w-[85%] sm:max-w-md px-4 py-2.5 break-words ${
+                  className={`max-w-[88%] sm:max-w-[78%] md:max-w-md px-3.5 sm:px-4 py-2.5 break-words ${
                     isMine ? 'bubble-mine' : 'bubble-other'
                   }`}
                 >
@@ -386,7 +398,7 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
       )}
 
       {/* Floating Glass Pill Input Bar (56px height) */}
-      <div className="px-3 sm:px-5 pb-3 sm:pb-5 pt-2 shrink-0">
+      <div className="px-2.5 sm:px-4 pb-2.5 sm:pb-4 pt-1.5 shrink-0">
         <form
           onSubmit={handleSend}
           className={`relative flex items-center gap-1.5 sm:gap-2 h-14 px-2 glass-input-shell transition-all ${

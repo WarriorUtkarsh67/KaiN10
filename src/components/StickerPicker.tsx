@@ -32,7 +32,7 @@ export const StickerPicker: React.FC<StickerPickerProps> = ({
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.94, y: 6 }}
       transition={{ duration: 0.24, ease: [0.34, 1.56, 0.64, 1] }}
-      className="absolute bottom-full left-0 mb-3 w-72 sm:w-80 glass-modal overflow-hidden z-40 origin-bottom-left"
+      className="absolute bottom-full left-0 mb-3 w-[min(19.5rem,calc(100vw-2rem))] sm:w-80 glass-modal overflow-hidden z-40 origin-bottom-left"
     >
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/12 bg-white/5">

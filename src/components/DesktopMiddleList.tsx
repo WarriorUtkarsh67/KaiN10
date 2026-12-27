@@ -19,6 +19,7 @@ interface DesktopMiddleListProps {
   sentRequests?: string[];
   onAddFriend?: (targetUsername: string) => void;
   onInspectUser?: (user: UserProfile) => void;
+  className?: string;
 }
 
 export const DesktopMiddleList: React.FC<DesktopMiddleListProps> = ({
@@ -34,6 +35,7 @@ export const DesktopMiddleList: React.FC<DesktopMiddleListProps> = ({
   sentRequests = [],
   onAddFriend,
   onInspectUser,
+  className,
 }) => {
   const [memberFilter, setMemberFilter] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -45,7 +47,7 @@ export const DesktopMiddleList: React.FC<DesktopMiddleListProps> = ({
 
   if (currentTab === 'chats') {
     return (
-      <div className="w-[230px] lg:w-[258px] shrink-0 h-full glass-panel overflow-hidden">
+      <div className={className || 'w-[252px] xl:w-[272px] shrink-0 h-full glass-panel overflow-hidden'}>
         <ChatsTab
           conversations={conversations}
           registeredUsers={registeredUsers}
@@ -91,7 +93,7 @@ export const DesktopMiddleList: React.FC<DesktopMiddleListProps> = ({
   };
 
   return (
-    <div className="w-[230px] lg:w-[258px] shrink-0 h-full glass-panel flex flex-col overflow-hidden">
+    <div className={className || 'w-[252px] xl:w-[272px] shrink-0 h-full glass-panel flex flex-col overflow-hidden'}>
       {/* Header */}
       <header className="h-16 px-5 shrink-0 border-b border-white/12 flex items-center justify-between">
         <div>

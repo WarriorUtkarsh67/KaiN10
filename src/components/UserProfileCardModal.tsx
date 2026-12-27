@@ -95,7 +95,7 @@ export const UserProfileCardModal: React.FC<UserProfileCardModalProps> = ({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 8 }}
         transition={{ duration: 0.28, ease: [0.34, 1.56, 0.64, 1] }}
-        className="w-full max-w-md glass-modal overflow-hidden relative flex flex-col"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto glass-modal relative flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Banner header with translucent gradient */}

@@ -19,6 +19,7 @@ import {
   EyeOff,
   KeyRound,
   Copy,
+  Menu,
 } from 'lucide-react';
 import { UserProfile, isCreator } from '../types';
 import { sound } from '../utils/sound';
@@ -36,6 +37,7 @@ interface MeProfileTabProps {
   onUpdateUser: (updated: Partial<UserProfile>) => void;
   onLogout: () => void;
   onAccountDeleted?: () => void;
+  onOpenDrawer?: () => void;
 }
 
 const PRESET_AVATARS = [
@@ -78,6 +80,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
   onUpdateUser,
   onLogout,
   onAccountDeleted,
+  onOpenDrawer,
 }) => {
   const [soundEnabled, setSoundEnabled] = useState(sound.isEnabled());
   const [isEditingBio, setIsEditingBio] = useState(false);
@@ -378,13 +381,27 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
       />
 
       {/* 64px Glass Header */}
-      <header className="h-16 px-4 sm:px-6 shrink-0 glass-header flex items-center justify-between z-10 select-none">
-        <div>
-          <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-[#F5F5F7]">Profile</h2>
-          <p className="text-[11px] text-[#F5F5F7]/65">Class 10 Credential</p>
+      <header className="h-14 sm:h-16 px-3 sm:px-6 shrink-0 glass-header flex items-center justify-between gap-2 z-10 select-none">
+        <div className="flex items-center gap-2 min-w-0">
+          {onOpenDrawer && (
+            <button
+              type="button"
+              onClick={onOpenDrawer}
+              className="w-9 h-9 -ml-1 rounded-full glass-btn-ghost flex items-center justify-center md:hidden cursor-pointer shrink-0"
+              aria-label="Open Class 10 menu"
+            >
+              <Menu className="w-[18px] h-[18px]" />
+            </button>
+          )}
+          <div className="min-w-0">
+            <h2 className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.02em] text-[#F5F5F7] truncate">
+              Profile
+            </h2>
+            <p className="text-[11px] text-[#F5F5F7]/65 truncate">Class 10 Credential</p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           {/* iOS-style 51x31 Glass Toggle for Audio */}
           <div className="flex items-center gap-2">
             <span className="hidden sm:flex items-center gap-1.5 text-[11px] font-medium text-[#F5F5F7]/70">
@@ -408,7 +425,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
             </button>
           </div>
 
-          <span className="text-[11px] font-semibold px-3 py-1 rounded-full bg-white/10 text-[#64D2FF] border border-white/16 font-mono">
+          <span className="hidden sm:inline-flex text-[11px] font-semibold px-3 py-1 rounded-full bg-white/10 text-[#64D2FF] border border-white/16 font-mono">
             N10-{currentUser.id.slice(0, 6)}
           </span>
         </div>
@@ -862,8 +879,24 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
           </div>
         </div>
 
+        {/* Credits Card */}
+        <div className="p-4 glass-panel flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#F5F5F7]/55">
+              Credits
+            </p>
+            <p className="text-[13px] font-semibold text-[#F5F5F7] mt-0.5 truncate">
+              Utkarsh Singh (warrior)
+            </p>
+            <p className="text-[11px] text-[#F5F5F7]/60">
+              Creator of Kai N10
+            </p>
+          </div>
+          <CreatorBadge size="sm" />
+        </div>
+
         {/* Log Out & Delete Account Buttons */}
-        <div className="pt-2 pb-4 space-y-3">
+        <div className="pt-1 pb-4 space-y-3">
           <button
             type="button"
             onClick={onLogout}
@@ -901,7 +934,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }}
               transition={{ duration: 0.28, ease: [0.34, 1.56, 0.64, 1] }}
-              className="glass-modal max-w-md w-full p-6 space-y-4"
+              className="glass-modal max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between pb-3 border-b border-white/12">
@@ -982,7 +1015,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }}
               transition={{ duration: 0.28, ease: [0.34, 1.56, 0.64, 1] }}
-              className="glass-modal border-[#FF453A]/35 max-w-sm w-full p-6 space-y-4"
+              className="glass-modal border-[#FF453A]/35 max-w-sm w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-3">

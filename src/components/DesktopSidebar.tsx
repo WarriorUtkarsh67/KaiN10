@@ -58,7 +58,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
 
   return (
     <aside
-      className="w-[210px] lg:w-[248px] shrink-0 h-full glass-panel liquid-specular liquid-shimmer-ring flex flex-col justify-between select-none overflow-hidden"
+      className="w-[224px] xl:w-[252px] shrink-0 h-full glass-panel liquid-specular liquid-shimmer-ring flex flex-col justify-between select-none overflow-hidden"
       {...glassEvents}
     >
       {/* Top: Branding + Nav */}
@@ -148,6 +148,10 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           <LogOut className="w-3.5 h-3.5" />
           <span>Log out</span>
         </button>
+
+        <p className="text-[10px] text-center text-[#F5F5F7]/50 pt-1 leading-tight">
+          Created by <span className="text-[#F5F5F7]/80 font-medium">Utkarsh Singh (warrior)</span>
+        </p>
       </div>
     </aside>
   );

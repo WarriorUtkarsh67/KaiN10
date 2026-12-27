@@ -243,7 +243,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   // Post-signup one-time recovery code card
   if (pendingUser && signupRecoveryCode) {
     return (
-      <div className="relative min-h-screen w-full flex flex-col items-center justify-center p-6 bg-transparent text-[#F5F5F7] overflow-hidden select-none">
+      <div className="relative min-h-dvh w-full flex flex-col items-center justify-center px-4 py-8 sm:p-6 bg-transparent text-[#F5F5F7] overflow-y-auto select-none">
         <motion.div
           initial={{ opacity: 0, scale: 0.94, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -286,12 +286,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   }
 
   return (
-    <div className="relative min-h-screen w-full flex flex-col items-center justify-center p-6 bg-transparent text-[#F5F5F7] overflow-hidden select-none">
+    <div className="relative min-h-dvh w-full flex flex-col items-center justify-center px-4 py-8 sm:p-6 bg-transparent text-[#F5F5F7] overflow-y-auto select-none">
       <motion.div
         initial={{ opacity: 0, y: 14, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-        className="relative z-10 w-full max-w-[400px] p-6 sm:p-7 glass-panel liquid-shimmer-ring flex flex-col items-center text-center space-y-6"
+        className="relative z-10 w-full max-w-[400px] p-5 sm:p-7 glass-panel liquid-shimmer-ring flex flex-col items-center text-center space-y-5 sm:space-y-6"
       >
         {/* Top Text: "KAI presents" */}
         <div className="space-y-1">
@@ -670,10 +670,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           </>
         )}
 
-        {/* Bottom security note */}
-        <div className="flex items-center gap-2 text-xs text-[#F5F5F7]/50">
-          <Shield className="w-3.5 h-3.5 text-[#64D2FF]" />
-          <span>privacy matters...</span>
+        {/* Bottom security note & creator credits */}
+        <div className="space-y-1.5 text-center">
+          <div className="flex items-center justify-center gap-2 text-xs text-[#F5F5F7]/50">
+            <Shield className="w-3.5 h-3.5 text-[#64D2FF]" />
+            <span>privacy matters...</span>
+          </div>
+          <p className="text-[11px] text-[#F5F5F7]/55">
+            Created by <span className="text-[#F5F5F7]/90 font-medium">Utkarsh Singh (warrior)</span>
+          </p>
         </div>
       </motion.div>
     </div>

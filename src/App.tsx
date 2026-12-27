@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
+import { X, LogOut } from 'lucide-react';
 import { AppTab, UserProfile, ChatMessage, ChatAttachment, DirectConversation, FriendRequest, isUserTrulyOnline } from './types';
 import { LoginScreen } from './components/LoginScreen';
 import { PublicRoom } from './components/PublicRoom';
@@ -47,6 +48,7 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState<AppTab>('public');
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [selectedProfileUser, setSelectedProfileUser] = useState<UserProfile | null>(null);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   // 3. Real Users from Firestore (NO fake dummy contacts)
   const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
@@ -191,38 +193,36 @@ export default function App() {
 
   // Real-Time Firestore subscription to user's real direct chats
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser?.id) return;
 
     const unsubscribeChats = subscribeToUserChats(currentUser.id, (realChats) => {
       const uniqueChats = Array.from(
         new Map(realChats.map((c) => [c.id, c])).values()
       );
       setDirectConversations(uniqueChats);
-      if (uniqueChats.length > 0 && !activeChatId) {
-        setActiveChatId(uniqueChats[0].id);
-      }
     });
 
     return () => {
       unsubscribeChats();
     };
-  }, [currentUser, activeChatId]);
+  }, [currentUser?.id]);
 
   // Real-time Firestore subscription to active direct chat messages
+  const subscribedDmChatId = activeChatId || directConversations[0]?.id || null;
   useEffect(() => {
-    if (!currentUser || !activeChatId) return;
+    if (!currentUser?.id || !subscribedDmChatId) return;
 
-    const unsubscribeDm = subscribeToDirectMessages(activeChatId, (liveDmMessages) => {
+    const unsubscribeDm = subscribeToDirectMessages(subscribedDmChatId, (liveDmMessages) => {
       setDmMessageMap((prevMap) => ({
         ...prevMap,
-        [activeChatId]: liveDmMessages,
+        [subscribedDmChatId]: liveDmMessages,
       }));
     });
 
     return () => {
       unsubscribeDm();
     };
-  }, [currentUser, activeChatId]);
+  }, [currentUser?.id, subscribedDmChatId]);
 
   // Login handler
   const handleLoginSuccess = (user: UserProfile) => {
@@ -425,9 +425,9 @@ export default function App() {
   if (!currentUser) {
     return (
       <MotionConfig reducedMotion="user">
-        <div className="relative min-h-screen w-screen overflow-hidden text-[#F5F5F7]">
+        <div className="relative min-h-dvh w-screen overflow-y-auto overflow-x-hidden text-[#F5F5F7]">
           <LiquidBackground />
-          <div className="relative z-10">
+          <div className="relative z-10 min-h-dvh flex flex-col">
             <LoginScreen onLoginSuccess={handleLoginSuccess} />
           </div>
         </div>
@@ -454,103 +454,118 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative h-screen w-screen text-[#F5F5F7] font-sans overflow-hidden flex flex-col select-none">
+      <div className="relative h-dvh w-screen text-[#F5F5F7] font-sans overflow-hidden flex flex-col select-none">
         <LiquidBackground />
 
-        {/* ======================= DESKTOP 3-COLUMN GLASS SHELL (PC >= md) ======================= */}
-        <div className="relative z-10 hidden md:flex h-full w-full max-w-[1100px] mx-auto p-4 lg:p-6 gap-4 overflow-hidden">
-          {/* Left Column: Glass Navigation Sidebar */}
-          <DesktopSidebar
-            currentTab={currentTab}
-            onSelectTab={setCurrentTab}
-            currentUser={currentUser}
-            unreadCountTotal={unreadCountTotal + incomingFriendRequests.length}
-            onLogout={handleLogout}
-          />
+        {/* ======================= DESKTOP (lg+) & TABLET (md..lg) GLASS SHELL ======================= */}
+        <div className="relative z-10 hidden md:flex flex-col flex-1 min-h-0 w-full max-w-[1160px] mx-auto px-3 pt-[max(0.75rem,env(safe-area-inset-top))] lg:p-5 gap-3 lg:gap-4 overflow-hidden">
+          <div className="flex flex-1 min-h-0 w-full gap-3 lg:gap-4 overflow-hidden">
+            {/* Left Sidebar: Desktop (lg+) only; Tablet uses centered floating bottom dock + drawer */}
+            <div className="hidden lg:flex h-full shrink-0">
+              <DesktopSidebar
+                currentTab={currentTab}
+                onSelectTab={setCurrentTab}
+                currentUser={currentUser}
+                unreadCountTotal={unreadCountTotal + incomingFriendRequests.length}
+                onLogout={handleLogout}
+              />
+            </div>
 
-          {/* Middle Column: Real Registered Members Roster or Real Chats List */}
-          <DesktopMiddleList
-            currentTab={currentTab}
-            conversations={directConversations}
-            registeredUsers={registeredUsers}
-            currentUser={currentUser}
-            activeChatId={activeChatId}
-            incomingRequests={incomingFriendRequests}
-            onSelectChat={(id) => {
-              setActiveChatId(id);
-            }}
-            onStartChatWithUser={handleStartChatWithUser}
-            onlineCount={onlineCount}
-            sentRequests={sentFriendRequests}
-            onAddFriend={handleAddFriendOptimistic}
-            onInspectUser={handleOpenProfileCard}
-          />
+            {/* Middle Column: Real Registered Members Roster or Real Chats List (hidden on tablet Profile tab for extra space) */}
+            <div className={`${currentTab === 'me' ? 'hidden lg:flex' : 'flex'} h-full shrink-0`}>
+              <DesktopMiddleList
+                currentTab={currentTab}
+                conversations={directConversations}
+                registeredUsers={registeredUsers}
+                currentUser={currentUser}
+                activeChatId={activeChatId}
+                incomingRequests={incomingFriendRequests}
+                onSelectChat={(id) => {
+                  setActiveChatId(id);
+                }}
+                onStartChatWithUser={handleStartChatWithUser}
+                onlineCount={onlineCount}
+                sentRequests={sentFriendRequests}
+                onAddFriend={handleAddFriendOptimistic}
+                onInspectUser={handleOpenProfileCard}
+              />
+            </div>
 
-          {/* Right Column: Main Glass Chat / Profile Panel */}
-          <div className="flex-1 min-w-0 h-full glass-panel overflow-hidden flex flex-col">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={desktopTransitionKey}
-                initial={{ opacity: 0, x: 16 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, scale: 0.98 }}
-                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                className="flex-1 h-full w-full flex flex-col overflow-hidden"
-              >
-                {currentTab === 'public' && (
-                  <PublicRoom
-                    currentUser={currentUser}
-                    messages={publicMessages}
-                    onSendMessage={handleSendPublicMessage}
-                    onlineCount={onlineCount}
-                    registeredUsers={registeredUsers}
-                    onInspectUser={handleOpenProfileCard}
-                  />
-                )}
-
-                {currentTab === 'chats' && (
-                  activeConversation ? (
-                    <DirectChatRoom
-                      conversation={activeConversation}
+            {/* Right Column: Main Glass Chat / Profile Panel */}
+            <div className="flex-1 min-w-0 h-full glass-panel overflow-hidden flex flex-col">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={desktopTransitionKey}
+                  initial={{ opacity: 0, x: 16 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, scale: 0.98 }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex-1 h-full w-full flex flex-col overflow-hidden"
+                >
+                  {currentTab === 'public' && (
+                    <PublicRoom
                       currentUser={currentUser}
-                      messages={dmMessageMap[activeConversation.id] || []}
-                      onSendMessage={(text, attachment) => handleSendDirectMessage(activeConversation.id, text, attachment)}
+                      messages={publicMessages}
+                      onSendMessage={handleSendPublicMessage}
+                      onlineCount={onlineCount}
                       registeredUsers={registeredUsers}
                       onInspectUser={handleOpenProfileCard}
-                      isParticipantOnline={isUserTrulyOnline(
-                        registeredUsers.find(
-                          (u) =>
-                            u.id.toLowerCase() === activeConversation.participantId.toLowerCase() ||
-                            u.username.toLowerCase() === activeConversation.participantName.toLowerCase()
-                        ),
-                        currentUser.username
-                      )}
                     />
-                  ) : (
-                    <div className="flex-1 flex flex-col items-center justify-center text-xs text-[#F5F5F7]/60 p-6 space-y-2">
-                      <p className="text-sm font-semibold text-[#F5F5F7]">No active direct chat selected.</p>
-                      <p className="text-[#F5F5F7]/55 max-w-xs text-center leading-relaxed">
-                        Select a confirmed friend from the list or send a friend request to start an encrypted direct conversation.
-                      </p>
-                    </div>
-                  )
-                )}
+                  )}
 
-                {currentTab === 'me' && (
-                  <MeProfileTab
-                    currentUser={currentUser}
-                    onUpdateUser={handleUpdateUser}
-                    onLogout={handleLogout}
-                    onAccountDeleted={handleAccountDeleted}
-                  />
-                )}
-              </motion.div>
-            </AnimatePresence>
+                  {currentTab === 'chats' && (
+                    activeConversation ? (
+                      <DirectChatRoom
+                        conversation={activeConversation}
+                        currentUser={currentUser}
+                        messages={dmMessageMap[activeConversation.id] || []}
+                        onSendMessage={(text, attachment) => handleSendDirectMessage(activeConversation.id, text, attachment)}
+                        registeredUsers={registeredUsers}
+                        onInspectUser={handleOpenProfileCard}
+                        isParticipantOnline={isUserTrulyOnline(
+                          registeredUsers.find(
+                            (u) =>
+                              u.id.toLowerCase() === activeConversation.participantId.toLowerCase() ||
+                              u.username.toLowerCase() === activeConversation.participantName.toLowerCase()
+                          ),
+                          currentUser.username
+                        )}
+                      />
+                    ) : (
+                      <div className="flex-1 flex flex-col items-center justify-center text-xs text-[#F5F5F7]/60 p-6 space-y-2">
+                        <p className="text-sm font-semibold text-[#F5F5F7]">No active direct chat selected.</p>
+                        <p className="text-[#F5F5F7]/55 max-w-xs text-center leading-relaxed">
+                          Select a confirmed friend from the list or send a friend request to start an encrypted direct conversation.
+                        </p>
+                      </div>
+                    )
+                  )}
+
+                  {currentTab === 'me' && (
+                    <MeProfileTab
+                      currentUser={currentUser}
+                      onUpdateUser={handleUpdateUser}
+                      onLogout={handleLogout}
+                      onAccountDeleted={handleAccountDeleted}
+                    />
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            </div>
           </div>
+
+          {/* Floating Bottom Nav on Tablet (md..lg) */}
+          <MobileBottomNav
+            currentTab={currentTab}
+            onSelectTab={(tab) => {
+              setCurrentTab(tab);
+            }}
+            unreadCountTotal={unreadCountTotal + incomingFriendRequests.length}
+          />
         </div>
 
         {/* ======================= MOBILE VIEW (Phones < md) ======================= */}
-        <div className="relative z-10 flex md:hidden flex-col h-full w-full p-2.5 gap-2 overflow-hidden">
+        <div className="relative z-10 flex md:hidden flex-col flex-1 min-h-0 h-full w-full px-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] sm:px-2.5 gap-1.5 overflow-hidden">
           {/* Active Tab Glass Panel */}
           <div className="flex-1 min-h-0 glass-panel overflow-hidden relative flex flex-col">
             <AnimatePresence mode="wait">
@@ -570,6 +585,7 @@ export default function App() {
                     onlineCount={onlineCount}
                     registeredUsers={registeredUsers}
                     onInspectUser={handleOpenProfileCard}
+                    onOpenDrawer={() => setMobileDrawerOpen(true)}
                   />
                 )}
 
@@ -616,13 +632,14 @@ export default function App() {
                     onUpdateUser={handleUpdateUser}
                     onLogout={handleLogout}
                     onAccountDeleted={handleAccountDeleted}
+                    onOpenDrawer={() => setMobileDrawerOpen(true)}
                   />
                 )}
               </motion.div>
             </AnimatePresence>
           </div>
 
-          {/* Floating Mobile Bottom Navigation Dock (Hidden inside active mobile DM) */}
+          {/* Floating Mobile Bottom Navigation Dock (Hidden inside active mobile DM for keyboard room) */}
           {!(currentTab === 'chats' && activeChatId && activeConversation) && (
             <MobileBottomNav
               currentTab={currentTab}
@@ -636,6 +653,86 @@ export default function App() {
             />
           )}
         </div>
+
+        {/* Mobile Slide-In Glass Drawer (Class 10 Members Roster + Quick Sign Out + Credits) */}
+        <AnimatePresence>
+          {mobileDrawerOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              onClick={() => setMobileDrawerOpen(false)}
+              className="fixed inset-0 z-50 md:hidden bg-black/45 backdrop-blur-[8px] flex"
+            >
+              <motion.div
+                initial={{ x: '-100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '-100%' }}
+                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-[min(86vw,320px)] h-full glass-modal rounded-l-none rounded-r-[24px] flex flex-col overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+              >
+                <div className="flex items-center justify-between px-4 py-3 border-b border-white/12 shrink-0">
+                  <span className="text-sm font-semibold text-[#F5F5F7]">Class 10 Menu</span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileDrawerOpen(false)}
+                    className="w-8 h-8 rounded-full glass-btn-ghost flex items-center justify-center cursor-pointer"
+                    aria-label="Close drawer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex-1 min-h-0 overflow-hidden">
+                  <DesktopMiddleList
+                    className="w-full h-full flex flex-col overflow-hidden"
+                    currentTab="public"
+                    conversations={directConversations}
+                    registeredUsers={registeredUsers}
+                    currentUser={currentUser}
+                    activeChatId={activeChatId}
+                    incomingRequests={incomingFriendRequests}
+                    onSelectChat={(id) => {
+                      setActiveChatId(id);
+                      setCurrentTab('chats');
+                      setMobileDrawerOpen(false);
+                    }}
+                    onStartChatWithUser={async (user) => {
+                      await handleStartChatWithUser(user);
+                      setMobileDrawerOpen(false);
+                    }}
+                    onlineCount={onlineCount}
+                    sentRequests={sentFriendRequests}
+                    onAddFriend={handleAddFriendOptimistic}
+                    onInspectUser={(u) => {
+                      setMobileDrawerOpen(false);
+                      handleOpenProfileCard(u);
+                    }}
+                  />
+                </div>
+
+                <div className="p-3.5 border-t border-white/12 bg-black/20 space-y-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      handleLogout();
+                    }}
+                    className="w-full h-10 px-4 rounded-full text-[13px] font-medium text-[#FF6961] bg-[#FF453A]/12 hover:bg-[#FF453A]/20 border border-[#FF453A]/25 flex items-center justify-center gap-2 transition-all active:scale-96 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Log out</span>
+                  </button>
+                  <p className="text-[10px] text-center text-[#F5F5F7]/50">
+                    Created by <span className="text-[#F5F5F7]/80 font-medium">Utkarsh Singh (warrior)</span>
+                  </p>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* User Profile Card Modal */}
         <AnimatePresence>

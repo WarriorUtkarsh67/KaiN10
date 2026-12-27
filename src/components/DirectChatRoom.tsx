@@ -186,13 +186,15 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
       />
 
       {/* 64px Glass Header */}
-      <header className="h-16 px-4 sm:px-6 shrink-0 glass-header flex items-center justify-between z-10 select-none">
+      <header className="h-14 sm:h-16 px-3 sm:px-5 shrink-0 glass-header flex items-center justify-between gap-2 z-10 select-none">
         <div className="flex items-center gap-3 min-w-0">
           {onBack && (
             <button
+              type="button"
               onClick={onBack}
               title="Back to Chats"
-              className="w-9 h-9 -ml-1 rounded-full glass-btn-ghost flex items-center justify-center md:hidden cursor-pointer shrink-0"
+              aria-label="Back to chats"
+              className="w-9 h-9 -ml-1 rounded-full glass-btn-ghost flex items-center justify-center md:hidden cursor-pointer shrink-0 relative z-20"
             >
               <ArrowLeft className="w-[18px] h-[18px]" />
             </button>
@@ -276,7 +278,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
       </header>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-3.5">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4 sm:py-5 space-y-3">
         <div className="flex items-center justify-center my-3">
           <span className="px-3.5 py-1 rounded-full text-[11px] font-medium text-[#F5F5F7]/65 glass-pill select-none">
             Direct Line · {conversation.participantName}
@@ -308,7 +310,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                 </div>
               ) : (
                 <div
-                  className={`max-w-[85%] sm:max-w-md px-4 py-2.5 break-words ${
+                  className={`max-w-[88%] sm:max-w-[78%] md:max-w-md px-3.5 sm:px-4 py-2.5 break-words ${
                     isMine ? 'bubble-mine' : 'bubble-other'
                   }`}
                 >
@@ -394,7 +396,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
       )}
 
       {/* Floating Glass Pill Input Bar (56px height) */}
-      <div className="px-3 sm:px-5 pb-3 sm:pb-5 pt-2 shrink-0">
+      <div className="px-2.5 sm:px-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:pb-3.5 pt-1.5 shrink-0">
         <form
           onSubmit={handleSend}
           className={`relative flex items-center gap-1.5 sm:gap-2 h-14 px-2 glass-input-shell transition-all ${
