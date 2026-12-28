@@ -31,6 +31,10 @@ import {
   removeFriend,
   toggleBlockUser,
   sendFriendRequest,
+  deleteClass10Message,
+  toggleClass10MessageReaction,
+  deleteDirectMessage,
+  toggleDirectMessageReaction,
 } from './firebase';
 
 export default function App() {
@@ -349,6 +353,89 @@ export default function App() {
     });
   };
 
+  // Helper to immutably toggle a user's emoji reaction inside a message list
+  const applyLocalReactionToggle = (
+    list: ChatMessage[],
+    messageId: string,
+    emoji: string,
+    username: string
+  ): ChatMessage[] => {
+    const userKey = username.trim().toLowerCase();
+    return list.map((m) => {
+      if (m.id !== messageId) return m;
+      const nextReactions: Record<string, string[]> = { ...(m.reactions || {}) };
+      const existing = Array.isArray(nextReactions[emoji])
+        ? nextReactions[emoji].map((u) => String(u).toLowerCase())
+        : [];
+      const updated = existing.includes(userKey)
+        ? existing.filter((u) => u !== userKey)
+        : [...existing, userKey];
+      if (updated.length === 0) {
+        delete nextReactions[emoji];
+      } else {
+        nextReactions[emoji] = updated;
+      }
+      return { ...m, reactions: nextReactions };
+    });
+  };
+
+  const handleDeletePublicMessage = async (messageId: string) => {
+    if (!currentUser) return;
+    setPublicMessages((prev) => prev.filter((m) => m.id !== messageId));
+    try {
+      await deleteClass10Message(messageId);
+    } catch (err) {
+      console.warn('Delete public message notice:', err);
+    }
+  };
+
+  const handleTogglePublicReaction = async (messageId: string, emoji: string) => {
+    if (!currentUser) return;
+    setPublicMessages((prev) =>
+      applyLocalReactionToggle(prev, messageId, emoji, currentUser.username)
+    );
+    try {
+      await toggleClass10MessageReaction(messageId, emoji, currentUser.username);
+    } catch (err) {
+      console.warn('Toggle public reaction notice:', err);
+    }
+  };
+
+  const handleDeleteDirectMessage = async (chatId: string, messageId: string) => {
+    if (!currentUser) return;
+    setDmMessageMap((prev) => ({
+      ...prev,
+      [chatId]: (prev[chatId] || []).filter((m) => m.id !== messageId),
+    }));
+    try {
+      await deleteDirectMessage(chatId, messageId);
+    } catch (err) {
+      console.warn('Delete direct message notice:', err);
+    }
+  };
+
+  const handleToggleDirectReaction = async (
+    chatId: string,
+    messageId: string,
+    emoji: string
+  ) => {
+    if (!currentUser) return;
+    setDmMessageMap((prev) => ({
+      ...prev,
+      [chatId]: applyLocalReactionToggle(
+        prev[chatId] || [],
+        messageId,
+        emoji,
+        currentUser.username
+      ),
+    }));
+    try {
+      await toggleDirectMessageReaction(chatId, messageId, emoji, currentUser.username);
+    } catch (err) {
+      console.warn('Toggle direct reaction notice:', err);
+    }
+  };
+
   // Update profile handler (persisted to Firestore by stable doc id)
   const handleUpdateUser = async (updated: Partial<UserProfile>) => {
     if (!currentUser) return;
@@ -507,6 +594,8 @@ export default function App() {
                       currentUser={currentUser}
                       messages={publicMessages}
                       onSendMessage={handleSendPublicMessage}
+                      onDeleteMessage={handleDeletePublicMessage}
+                      onToggleReaction={handleTogglePublicReaction}
                       onlineCount={onlineCount}
                       registeredUsers={registeredUsers}
                       onInspectUser={handleOpenProfileCard}
@@ -520,6 +609,8 @@ export default function App() {
                         currentUser={currentUser}
                         messages={dmMessageMap[activeConversation.id] || []}
                         onSendMessage={(text, attachment) => handleSendDirectMessage(activeConversation.id, text, attachment)}
+                        onDeleteMessage={(msgId) => handleDeleteDirectMessage(activeConversation.id, msgId)}
+                        onToggleReaction={(msgId, emoji) => handleToggleDirectReaction(activeConversation.id, msgId, emoji)}
                         registeredUsers={registeredUsers}
                         onInspectUser={handleOpenProfileCard}
                         isParticipantOnline={isUserTrulyOnline(
@@ -582,6 +673,8 @@ export default function App() {
                     currentUser={currentUser}
                     messages={publicMessages}
                     onSendMessage={handleSendPublicMessage}
+                    onDeleteMessage={handleDeletePublicMessage}
+                    onToggleReaction={handleTogglePublicReaction}
                     onlineCount={onlineCount}
                     registeredUsers={registeredUsers}
                     onInspectUser={handleOpenProfileCard}
@@ -596,6 +689,8 @@ export default function App() {
                       currentUser={currentUser}
                       messages={dmMessageMap[activeConversation.id] || []}
                       onSendMessage={(text, attachment) => handleSendDirectMessage(activeConversation.id, text, attachment)}
+                      onDeleteMessage={(msgId) => handleDeleteDirectMessage(activeConversation.id, msgId)}
+                      onToggleReaction={(msgId, emoji) => handleToggleDirectReaction(activeConversation.id, msgId, emoji)}
                       onBack={() => setActiveChatId(null)}
                       registeredUsers={registeredUsers}
                       onInspectUser={handleOpenProfileCard}

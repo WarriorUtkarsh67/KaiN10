@@ -57,6 +57,7 @@ export interface ChatMessage {
   attachmentType?: AttachmentType;
   imageUrl?: string;
   sticker?: string;
+  reactions?: Record<string, string[]>;
 }
 
 export interface DirectConversation {

@@ -1,6 +1,6 @@
 {
   "name": "Kai N10",
-  "description": "Ultra-dark, private real-time chat web app for Class 10 members.",
+  "description": "No randoms just n10s",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

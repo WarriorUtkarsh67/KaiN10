@@ -1,16 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import { Paperclip, Send, CheckCheck, Loader2, AlertCircle, Smile, X, Menu } from 'lucide-react';
 import { ChatMessage, ChatAttachment, UserProfile, isCreator } from '../types';
 import { CreatorBadge } from './CreatorBadge';
 import { StickerPicker } from './StickerPicker';
 import { MessageAttachment } from './MessageAttachment';
+import { MessageActionBar, ReactionPills } from './MessageActions';
 import { uploadChatImage } from '../firebase';
 
 interface PublicRoomProps {
   currentUser: UserProfile;
   messages: ChatMessage[];
   onSendMessage: (text: string, attachment?: ChatAttachment) => void;
+  onDeleteMessage?: (messageId: string) => void;
+  onToggleReaction?: (messageId: string, emoji: string) => void;
   onlineCount?: number;
   registeredUsers?: UserProfile[];
   onInspectUser?: (user: UserProfile) => void;
@@ -21,6 +24,8 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
   currentUser,
   messages,
   onSendMessage,
+  onDeleteMessage,
+  onToggleReaction,
   onlineCount = 28,
   registeredUsers = [],
   onInspectUser,
@@ -33,6 +38,14 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [showStickerPicker, setShowStickerPicker] = useState(false);
 
+  // Message actions & Instagram-style reactions
+  const [hoveredMsgId, setHoveredMsgId] = useState<string | null>(null);
+  const [activeActionMsgId, setActiveActionMsgId] = useState<string | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [heartBurstMsgId, setHeartBurstMsgId] = useState<string | null>(null);
+  const lastTapRef = useRef<{ id: string; time: number } | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
   // Rate Limiting / Spam Ban State
   const [isMuted, setIsMuted] = useState(false);
   const [muteRemainingSeconds, setMuteRemainingSeconds] = useState(0);
@@ -40,6 +53,38 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const handleCopyMessage = (msg: ChatMessage) => {
+    const content = msg.text || msg.sticker || msg.imageUrl || msg.attachmentUrl || '';
+    if (!content) return;
+    navigator.clipboard?.writeText(content).catch(() => {});
+    setCopiedMsgId(msg.id);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedMsgId((prev) => (prev === msg.id ? null : prev));
+    }, 1500);
+  };
+
+  const triggerHeartBurst = (msgId: string) => {
+    if (!onToggleReaction) return;
+    onToggleReaction(msgId, '❤️');
+    setHeartBurstMsgId(msgId);
+    window.setTimeout(() => {
+      setHeartBurstMsgId((prev) => (prev === msgId ? null : prev));
+    }, 650);
+  };
+
+  const handleBubbleClick = (msgId: string) => {
+    const now = Date.now();
+    if (lastTapRef.current && lastTapRef.current.id === msgId && now - lastTapRef.current.time < 280) {
+      lastTapRef.current = null;
+      setActiveActionMsgId(null);
+      triggerHeartBurst(msgId);
+      return;
+    }
+    lastTapRef.current = { id: msgId, time: now };
+    setActiveActionMsgId((prev) => (prev === msgId ? null : msgId));
+  };
 
   const scrollToBottom = (smooth = true) => {
     messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' });
@@ -211,7 +256,10 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
       </header>
 
       {/* 2. Chat Area: Scrolling messages */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4 sm:py-5 space-y-3">
+      <div
+        onClick={() => setActiveActionMsgId(null)}
+        className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4 sm:py-5 space-y-3"
+      >
         {/* Date divider */}
         <div className="flex items-center justify-center my-3">
           <span className="px-3.5 py-1 rounded-full text-[11px] font-medium text-[#F5F5F7]/65 glass-pill select-none">
@@ -268,13 +316,20 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
             );
           }
 
+          const canDelete = Boolean(
+            onDeleteMessage && (isMine || isCreator(currentUser.username))
+          );
+          const showActionBar = activeActionMsgId === msg.id || hoveredMsgId === msg.id;
+
           return (
             <motion.div
               key={msg.id || index}
               initial={{ opacity: 0, y: 8, x: isMine ? 12 : -12 }}
               animate={{ opacity: 1, y: 0, x: 0 }}
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className={`flex flex-col ${isMine ? 'items-end' : 'items-start'} space-y-1`}
+              onMouseEnter={() => setHoveredMsgId(msg.id)}
+              onMouseLeave={() => setHoveredMsgId((prev) => (prev === msg.id ? null : prev))}
+              className={`relative flex flex-col ${isMine ? 'items-end' : 'items-start'} space-y-1`}
             >
               {/* Sender name for others when grouped */}
               {!isMine && showAvatar && (
@@ -301,39 +356,114 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
                 </div>
               )}
 
-              {/* Message Bubble or Standalone Sticker */}
-              {msg.sticker && !msg.text ? (
-                <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
-                  <MessageAttachment message={msg} isMine={isMine} />
-                  <div className="flex items-center gap-1 mt-1 px-1.5 text-[11px] text-[#F5F5F7]/60">
-                    <span>{formattedTime}</span>
-                    {isMine && <CheckCheck className="w-3 h-3 text-[#64D2FF]" />}
-                  </div>
-                </div>
-              ) : (
+              <div
+                className={`relative flex flex-col ${
+                  isMine ? 'items-end' : 'items-start'
+                } max-w-[88%] sm:max-w-[78%] md:max-w-md`}
+              >
+                {/* Floating Instagram-style Reaction + Copy + Delete Bar */}
                 <div
-                  className={`max-w-[88%] sm:max-w-[78%] md:max-w-md px-3.5 sm:px-4 py-2.5 break-words ${
-                    isMine ? 'bubble-mine' : 'bubble-other'
-                  }`}
+                  className={`absolute -top-10 z-30 ${
+                    isMine ? 'right-0' : 'left-0'
+                  } ${showActionBar ? 'pointer-events-auto' : 'pointer-events-none'}`}
                 >
-                  <MessageAttachment message={msg} isMine={isMine} />
+                  <MessageActionBar
+                    message={msg}
+                    currentUsername={currentUser.username}
+                    isMine={isMine}
+                    canDelete={canDelete}
+                    isCopied={copiedMsgId === msg.id}
+                    visible={showActionBar}
+                    onReact={(emoji) => onToggleReaction?.(msg.id, emoji)}
+                    onCopy={() => handleCopyMessage(msg)}
+                    onDelete={() => onDeleteMessage?.(msg.id)}
+                    onClose={() => {
+                      setActiveActionMsgId(null);
+                      setHoveredMsgId(null);
+                    }}
+                  />
+                </div>
 
-                  {msg.text && (
-                    <p className="text-[15px] font-normal leading-relaxed whitespace-pre-wrap">
-                      {msg.text}
-                    </p>
-                  )}
-
+                {/* Message Bubble or Standalone Sticker */}
+                {msg.sticker && !msg.text ? (
                   <div
-                    className={`flex items-center justify-end gap-1 mt-1 text-[11px] ${
-                      isMine ? 'text-white/70' : 'text-[#F5F5F7]/60'
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleBubbleClick(msg.id);
+                    }}
+                    className={`relative flex flex-col cursor-pointer select-none ${
+                      isMine ? 'items-end' : 'items-start'
                     }`}
                   >
-                    <span>{formattedTime}</span>
-                    {isMine && <CheckCheck className="w-3.5 h-3.5 text-white/80" />}
+                    <MessageAttachment message={msg} isMine={isMine} />
+                    <AnimatePresence>
+                      {heartBurstMsgId === msg.id && (
+                        <motion.span
+                          initial={{ opacity: 0, scale: 0.4 }}
+                          animate={{ opacity: 1, scale: 1.35 }}
+                          exit={{ opacity: 0, scale: 1.8 }}
+                          transition={{ duration: 0.45 }}
+                          className="absolute inset-0 flex items-center justify-center text-4xl pointer-events-none drop-shadow-[0_4px_16px_rgba(255,55,95,0.75)]"
+                        >
+                          ❤️
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                    <div className="flex items-center gap-1 mt-1 px-1.5 text-[11px] text-[#F5F5F7]/60">
+                      <span>{formattedTime}</span>
+                      {isMine && <CheckCheck className="w-3 h-3 text-[#64D2FF]" />}
+                    </div>
                   </div>
-                </div>
-              )}
+                ) : (
+                  <div
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleBubbleClick(msg.id);
+                    }}
+                    className={`relative w-full px-3.5 sm:px-4 py-2.5 break-words cursor-pointer transition-transform active:scale-[0.985] ${
+                      isMine ? 'bubble-mine' : 'bubble-other'
+                    }`}
+                  >
+                    <MessageAttachment message={msg} isMine={isMine} />
+
+                    {msg.text && (
+                      <p className="text-[15px] font-normal leading-relaxed whitespace-pre-wrap select-text">
+                        {msg.text}
+                      </p>
+                    )}
+
+                    <AnimatePresence>
+                      {heartBurstMsgId === msg.id && (
+                        <motion.span
+                          initial={{ opacity: 0, scale: 0.4 }}
+                          animate={{ opacity: 1, scale: 1.35 }}
+                          exit={{ opacity: 0, scale: 1.8 }}
+                          transition={{ duration: 0.45 }}
+                          className="absolute inset-0 flex items-center justify-center text-4xl pointer-events-none drop-shadow-[0_4px_16px_rgba(255,55,95,0.75)]"
+                        >
+                          ❤️
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+
+                    <div
+                      className={`flex items-center justify-end gap-1 mt-1 text-[11px] ${
+                        isMine ? 'text-white/70' : 'text-[#F5F5F7]/60'
+                      }`}
+                    >
+                      <span>{formattedTime}</span>
+                      {isMine && <CheckCheck className="w-3.5 h-3.5 text-white/80" />}
+                    </div>
+                  </div>
+                )}
+
+                <ReactionPills
+                  reactions={msg.reactions}
+                  currentUsername={currentUser.username}
+                  isMine={isMine}
+                  onToggleReaction={(emoji) => onToggleReaction?.(msg.id, emoji)}
+                />
+              </div>
             </motion.div>
           );
         })}

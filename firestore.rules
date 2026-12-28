@@ -68,7 +68,7 @@ service cloud.firestore {
           'text', 'senderId', 'senderName', 'senderAvatarColor',
           'senderAvatarUrl', 'targetId', 'createdAt', 'imageUrl',
           'attachmentUrl', 'attachmentName', 'attachmentType',
-          'sticker'
+          'sticker', 'reactions'
         ])
         && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 32
@@ -83,7 +83,10 @@ service cloud.firestore {
         && isValidOptionalString(data, 'sticker', 64)
         && (!( 'attachmentType' in data )
           || data.attachmentType == null
-          || data.attachmentType in ['image', 'sticker']);
+          || data.attachmentType in ['image', 'sticker'])
+        && (!( 'reactions' in data )
+          || data.reactions == null
+          || (data.reactions is map && data.reactions.size() <= 20));
     }
 
     function isValidChatPayload(data) {
@@ -166,6 +169,11 @@ service cloud.firestore {
           && isValidId(messageId)
           && isValidMessagePayload(request.resource.data)
           && request.resource.data.targetId == chatId;
+        allow update: if isAllowedSession()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && isValidMessagePayload(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']);
         allow delete: if isAllowedSession() && isValidId(chatId) && isValidId(messageId);
       }
     }
@@ -179,6 +187,11 @@ service cloud.firestore {
         && isValidId(messageId)
         && isValidMessagePayload(request.resource.data)
         && request.resource.data.targetId == roomId;
+      allow update: if isAllowedSession()
+        && isValidId(roomId)
+        && isValidId(messageId)
+        && isValidMessagePayload(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']);
       allow delete: if isAllowedSession() && isValidId(roomId) && isValidId(messageId);
     }
 

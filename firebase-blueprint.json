@@ -41,6 +41,7 @@
         "attachmentName": { "type": "string", "description": "Original image filename", "maxLength": 255 },
         "attachmentType": { "type": "string", "enum": ["image", "sticker"] },
         "sticker": { "type": "string", "description": "Sticker glyph or identifier", "maxLength": 64 },
+        "reactions": { "type": "object", "description": "Map of emoji to array of lowercase usernames who reacted" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "text", "senderId", "senderName", "targetId", "createdAt"]

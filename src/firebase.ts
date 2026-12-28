@@ -401,6 +401,72 @@ export async function publishClass10Message(message: Omit<ChatMessage, 'id'>): P
 }
 
 /**
+ * Shared helper to toggle an emoji reaction for a user on any message document
+ */
+async function toggleMessageReactionAtRef(
+  msgRef: ReturnType<typeof doc>,
+  emoji: string,
+  username: string
+): Promise<void> {
+  const userKey = username.trim().toLowerCase();
+  if (!userKey || !emoji) return;
+
+  const snap = await getDoc(msgRef);
+  if (!snap.exists()) return;
+
+  const raw = snap.data().reactions;
+  const current: Record<string, string[]> =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
+
+  const existingList = Array.isArray(current[emoji])
+    ? current[emoji].map((u: string) => String(u).toLowerCase())
+    : [];
+
+  const hasReacted = existingList.includes(userKey);
+  const nextList = hasReacted
+    ? existingList.filter((u) => u !== userKey)
+    : Array.from(new Set([...existingList, userKey]));
+
+  if (nextList.length === 0) {
+    delete current[emoji];
+  } else {
+    current[emoji] = nextList;
+  }
+
+  // Enforce rules limit (max 20 distinct emoji keys)
+  const keys = Object.keys(current);
+  if (keys.length > 20) {
+    return;
+  }
+
+  await updateDoc(msgRef, { reactions: current });
+}
+
+/**
+ * Delete a message from the Class 10 public room
+ */
+export async function deleteClass10Message(messageId: string): Promise<void> {
+  if (!messageId || messageId.startsWith('msg-')) return;
+  await deleteDoc(doc(db, 'rooms', 'class-10', 'messages', messageId));
+}
+
+/**
+ * Toggle an emoji reaction on a Class 10 public room message
+ */
+export async function toggleClass10MessageReaction(
+  messageId: string,
+  emoji: string,
+  username: string
+): Promise<void> {
+  if (!messageId || messageId.startsWith('msg-')) return;
+  await toggleMessageReactionAtRef(
+    doc(db, 'rooms', 'class-10', 'messages', messageId),
+    emoji,
+    username
+  );
+}
+
+/**
  * Real-time subscription to ALL real users registered in Firestore users collection
  */
 export function subscribeToRegisteredUsers(
@@ -518,6 +584,67 @@ export async function publishDirectMessage(
   );
 
   return docRef.id;
+}
+
+/**
+ * Delete a message from a direct chat and refresh parent chat preview if needed
+ */
+export async function deleteDirectMessage(
+  chatId: string,
+  messageId: string
+): Promise<void> {
+  if (!chatId || !messageId || messageId.startsWith('msg-dm-')) return;
+  await deleteDoc(doc(db, 'chats', chatId, 'messages', messageId));
+
+  try {
+    const latestSnap = await getDocs(
+      query(
+        collection(db, 'chats', chatId, 'messages'),
+        orderBy('createdAt', 'desc'),
+        limit(1)
+      )
+    );
+    const chatDocRef = doc(db, 'chats', chatId);
+    if (latestSnap.empty) {
+      await updateDoc(chatDocRef, {
+        lastMessageText: 'Message deleted',
+        lastMessageTime: new Date().toISOString(),
+      });
+    } else {
+      const latest = latestSnap.docs[0].data();
+      let previewText = latest.text || '';
+      if (!previewText) {
+        if (latest.sticker) {
+          previewText = `${latest.sticker} Sticker`;
+        } else if (latest.attachmentType === 'image' || latest.imageUrl) {
+          previewText = 'Sent an image';
+        }
+      }
+      await updateDoc(chatDocRef, {
+        lastMessageText: previewText || 'Message',
+        lastMessageTime: latest.createdAt || new Date().toISOString(),
+      });
+    }
+  } catch {
+    // Best-effort preview refresh
+  }
+}
+
+/**
+ * Toggle an emoji reaction on a direct chat message
+ */
+export async function toggleDirectMessageReaction(
+  chatId: string,
+  messageId: string,
+  emoji: string,
+  username: string
+): Promise<void> {
+  if (!chatId || !messageId || messageId.startsWith('msg-dm-')) return;
+  await toggleMessageReactionAtRef(
+    doc(db, 'chats', chatId, 'messages', messageId),
+    emoji,
+    username
+  );
 }
 
 /**
