@@ -66,11 +66,8 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
         <div className="flex items-center gap-3">
           <N10Logo size="sm" withGlow={true} />
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-[17px] font-bold tracking-[-0.02em] text-[#F5F5F7]">Kai</span>
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/12 text-[#64D2FF] border border-white/18">
-                N10
-              </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[17px] font-bold tracking-[-0.02em] text-[#F5F5F7]">Kai-N10</span>
             </div>
             <p className="text-[11px] text-[#F5F5F7]/65 font-normal">Private Class Network</p>
           </div>

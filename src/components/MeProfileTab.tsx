@@ -889,7 +889,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
               Utkarsh Singh (warrior)
             </p>
             <p className="text-[11px] text-[#F5F5F7]/60">
-              Creator of Kai N10
+              Creator of Kai-N10
             </p>
           </div>
           <CreatorBadge size="sm" />
