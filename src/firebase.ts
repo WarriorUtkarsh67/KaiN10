@@ -397,6 +397,11 @@ export async function publishClass10Message(message: Omit<ChatMessage, 'id'>): P
     attachmentName: message.attachmentName,
     attachmentType: message.attachmentType,
     sticker: message.sticker,
+    type: message.type,
+    fileId: message.fileId,
+    fileName: message.fileName,
+    fileSize: message.fileSize,
+    mimeType: message.mimeType,
   }));
   return docRef.id;
 }
@@ -598,13 +603,22 @@ export async function publishDirectMessage(
     attachmentName: message.attachmentName,
     attachmentType: message.attachmentType,
     sticker: message.sticker,
+    type: message.type,
+    fileId: message.fileId,
+    fileName: message.fileName,
+    fileSize: message.fileSize,
+    mimeType: message.mimeType,
   }));
 
   let previewText = message.text;
   if (!previewText) {
     if (message.sticker) {
       previewText = `${message.sticker} Sticker`;
-    } else if (message.attachmentType === 'image' || message.imageUrl) {
+    } else if (message.type === 'video' || message.attachmentType === 'video') {
+      previewText = 'Sent a video';
+    } else if (message.type === 'file' || message.attachmentType === 'file') {
+      previewText = message.fileName ? `Sent ${message.fileName}` : 'Sent a file';
+    } else if (message.type === 'image' || message.attachmentType === 'image' || message.imageUrl) {
       previewText = 'Sent an image';
     }
   }

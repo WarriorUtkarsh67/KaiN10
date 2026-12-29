@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Paperclip, Send, ArrowLeft, CheckCheck, Loader2, AlertCircle, Shield, Smile, X } from 'lucide-react';
-import { ChatMessage, ChatAttachment, DirectConversation, UserProfile, isCreator } from '../types';
+import { Paperclip, Send, ArrowLeft, CheckCheck, Loader2, AlertCircle, Shield, Smile, X, FileText, Film } from 'lucide-react';
+import { ChatMessage, ChatAttachment, MediaMessageType, DirectConversation, UserProfile, isCreator } from '../types';
 import { CreatorBadge } from './CreatorBadge';
 import { StickerPicker } from './StickerPicker';
 import { MessageAttachment } from './MessageAttachment';
 import { MessageActionBar, ReactionPills, MessageReadInfoModal, getMessageReaders } from './MessageActions';
-import { uploadChatImage } from '../firebase';
+import { uploadChatMedia, detectMediaType, formatFileSize, MAX_CHAT_MEDIA_BYTES } from '../lib/appwrite';
 
 interface DirectChatRoomProps {
   conversation: DirectConversation;
@@ -37,9 +37,13 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
 }) => {
   const [inputText, setInputText] = useState('');
   const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedMediaType, setSelectedMediaType] = useState<MediaMessageType | null>(null);
   const [selectedImagePreview, setSelectedImagePreview] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [toastError, setToastError] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [showStickerPicker, setShowStickerPicker] = useState(false);
 
   // Message actions & Instagram-style reactions (long-press trigger)
@@ -224,19 +228,22 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     return true;
   };
 
-  // Handle Image Selection Only
+  const showUploadToast = (msg: string) => {
+    setToastError(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastError(null);
+    }, 3500);
+  };
+
+  // Handle Image, Video & File Selection (max 20 MB)
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setUploadError(null);
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Only image files are allowed.');
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setUploadError('Image is too large. Maximum size is 10 MB.');
+    if (file.size > MAX_CHAT_MEDIA_BYTES) {
+      setUploadError('File is too large. Maximum size is 20 MB.');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
@@ -245,8 +252,13 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
       URL.revokeObjectURL(selectedImagePreview);
     }
 
+    const mediaType = detectMediaType(file);
     setSelectedFile(file);
-    setSelectedImagePreview(URL.createObjectURL(file));
+    setSelectedMediaType(mediaType);
+    setUploadProgress(0);
+    setSelectedImagePreview(
+      mediaType === 'image' || mediaType === 'video' ? URL.createObjectURL(file) : null
+    );
 
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -258,7 +270,9 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
       URL.revokeObjectURL(selectedImagePreview);
     }
     setSelectedFile(null);
+    setSelectedMediaType(null);
     setSelectedImagePreview(null);
+    setUploadProgress(0);
     setUploadError(null);
   };
 
@@ -273,7 +287,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isMuted) return;
+    if (isMuted || isUploadingFile) return;
 
     const trimmed = inputText.trim();
     if (!trimmed && !selectedFile) return;
@@ -283,20 +297,28 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     let attachment: ChatAttachment | undefined = undefined;
 
     if (selectedFile) {
+      const mediaType: MediaMessageType = selectedMediaType || detectMediaType(selectedFile);
       setIsUploadingFile(true);
+      setUploadProgress(0);
       setUploadError(null);
       try {
-        const uploadedUrl = await uploadChatImage(selectedFile);
+        const uploaded = await uploadChatMedia(selectedFile, (pct) => {
+          setUploadProgress(pct);
+        });
         attachment = {
-          attachmentUrl: uploadedUrl,
+          type: mediaType,
+          fileId: uploaded.$id,
+          fileName: selectedFile.name,
+          fileSize: selectedFile.size,
+          mimeType: selectedFile.type || 'application/octet-stream',
+          attachmentType: mediaType,
           attachmentName: selectedFile.name,
-          attachmentType: 'image',
-          imageUrl: uploadedUrl,
         };
       } catch (err: any) {
-        console.error('Image upload error:', err);
-        setUploadError(err?.message || 'Failed to upload image.');
+        console.error('Upload failed:', err?.message || 'Storage error');
+        showUploadToast('Upload failed — try again.');
         setIsUploadingFile(false);
+        setUploadProgress(0);
         return;
       } finally {
         setIsUploadingFile(false);
@@ -319,12 +341,29 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
 
   return (
     <div className="flex flex-col h-full w-full bg-transparent text-[#F5F5F7] relative overflow-hidden">
-      {/* Hidden File Input for Image Upload Only */}
+      {/* Upload Failure Toast */}
+      <AnimatePresence>
+        {toastError && (
+          <motion.div
+            initial={{ opacity: 0, y: -16, scale: 0.94, filter: 'blur(8px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: -12, scale: 0.95, filter: 'blur(6px)' }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            role="status"
+            className="absolute top-16 sm:top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-[#2A1216]/92 backdrop-blur-xl border border-[#FF453A]/45 text-[#FFD2CF] text-xs font-medium flex items-center gap-2 shadow-[0_12px_32px_rgba(0,0,0,0.45)] whitespace-nowrap"
+          >
+            <AlertCircle className="w-4 h-4 text-[#FF6961] shrink-0" />
+            <span>{toastError}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Hidden File Input for Images, Videos & Files (max 20 MB) */}
       <input
         type="file"
         ref={fileInputRef}
         onChange={handleFileChange}
-        accept="image/*"
+        accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.json,.mp4,.webm,.mov"
         className="hidden"
       />
 
@@ -659,28 +698,70 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
         </div>
       )}
 
-      {/* Image Upload Preview bar */}
-      {selectedImagePreview && selectedFile && (
-        <div className="px-4 sm:px-6 pb-2">
-          <div className="p-2.5 rounded-[18px] glass-panel flex items-center justify-between gap-3 text-xs text-[#F5F5F7]">
-            <div className="flex items-center gap-3 min-w-0">
-              <img
-                src={selectedImagePreview}
-                alt="Upload preview"
-                className="w-10 h-10 object-cover rounded-[12px] border border-white/20 shrink-0"
-              />
-              <span className="font-medium text-xs text-[#F5F5F7] truncate">{selectedFile.name}</span>
+      {/* Media Upload Preview bar + Progress Bar */}
+      <AnimatePresence>
+        {selectedFile && (
+          <motion.div
+            initial={{ opacity: 0, y: 8, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 6, scale: 0.97 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+            className="px-4 sm:px-6 pb-2"
+          >
+            <div className="p-2.5 rounded-[18px] glass-panel space-y-2 text-xs text-[#F5F5F7]">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {selectedMediaType === 'image' && selectedImagePreview ? (
+                    <img
+                      src={selectedImagePreview}
+                      alt="Upload preview"
+                      className="w-10 h-10 object-cover rounded-[12px] border border-white/20 shrink-0"
+                    />
+                  ) : selectedMediaType === 'video' && selectedImagePreview ? (
+                    <div className="relative w-10 h-10 rounded-[12px] overflow-hidden border border-white/20 bg-black shrink-0 flex items-center justify-center">
+                      <video
+                        src={selectedImagePreview}
+                        className="w-full h-full object-cover opacity-80"
+                        muted
+                      />
+                      <Film className="w-4 h-4 text-white absolute drop-shadow" />
+                    </div>
+                  ) : (
+                    <div className="w-10 h-10 rounded-[12px] bg-white/12 border border-white/20 flex items-center justify-center shrink-0">
+                      <FileText className="w-5 h-5 text-[#64D2FF]" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-medium text-xs text-[#F5F5F7] truncate">{selectedFile.name}</p>
+                    <p className="text-[11px] text-[#F5F5F7]/60 tabular-nums">
+                      {formatFileSize(selectedFile.size)}
+                      {isUploadingFile ? ` · Uploading ${uploadProgress}%` : ''}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isUploadingFile}
+                  onClick={clearSelectedFile}
+                  className="px-3 py-1 rounded-full glass-btn-ghost cursor-pointer text-xs shrink-0 disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  Cancel
+                </button>
+              </div>
+              {isUploadingFile && (
+                <div className="w-full h-1.5 rounded-full bg-white/12 overflow-hidden">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${Math.max(6, uploadProgress)}%` }}
+                    transition={{ ease: 'easeOut', duration: 0.2 }}
+                    className="h-full rounded-full bg-gradient-to-r from-[#64D2FF] via-[#0A84FF] to-[#5E5CE6]"
+                  />
+                </div>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={clearSelectedFile}
-              className="px-3 py-1 rounded-full glass-btn-ghost cursor-pointer text-xs shrink-0"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Spam Ban Error Notice */}
       {isMuted && (
@@ -727,12 +808,13 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
             <Smile className="w-[18px] h-[18px]" />
           </button>
 
-          {/* Ghost Glass Image Attachment Button */}
+          {/* Ghost Glass Attachment Button for images, videos & files */}
           <button
             type="button"
             disabled={isMuted || isUploadingFile}
             onClick={() => fileInputRef.current?.click()}
-            title="Upload image"
+            title="Attach image, video, or file"
+            aria-label="Attach image, video, or file"
             className="w-9 h-9 rounded-full glass-btn-ghost flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-40 disabled:pointer-events-none"
           >
             {isUploadingFile ? (

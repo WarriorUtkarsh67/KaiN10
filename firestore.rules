@@ -68,7 +68,8 @@ service cloud.firestore {
           'text', 'senderId', 'senderName', 'senderAvatarColor',
           'senderAvatarUrl', 'targetId', 'createdAt', 'imageUrl',
           'attachmentUrl', 'attachmentName', 'attachmentType',
-          'sticker', 'reactions', 'readBy'
+          'sticker', 'reactions', 'readBy',
+          'type', 'fileId', 'fileName', 'fileSize', 'mimeType'
         ])
         && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 32
@@ -81,9 +82,18 @@ service cloud.firestore {
         && isValidOptionalString(data, 'attachmentUrl', 900000)
         && isValidOptionalString(data, 'attachmentName', 255)
         && isValidOptionalString(data, 'sticker', 64)
+        && isValidOptionalString(data, 'fileId', 128)
+        && isValidOptionalString(data, 'fileName', 255)
+        && isValidOptionalString(data, 'mimeType', 128)
+        && (!( 'type' in data )
+          || data.type == null
+          || data.type in ['image', 'video', 'file'])
+        && (!( 'fileSize' in data )
+          || data.fileSize == null
+          || (data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 20971520))
         && (!( 'attachmentType' in data )
           || data.attachmentType == null
-          || data.attachmentType in ['image', 'sticker'])
+          || data.attachmentType in ['image', 'video', 'file', 'sticker'])
         && (!( 'reactions' in data )
           || data.reactions == null
           || (data.reactions is map && data.reactions.size() <= 20))

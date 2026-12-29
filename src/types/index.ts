@@ -33,9 +33,15 @@ export function isUserTrulyOnline(user?: UserProfile | null, currentUsername?: s
   return diffMs >= 0 && diffMs <= 90000;
 }
 
-export type AttachmentType = 'image' | 'sticker';
+export type AttachmentType = 'image' | 'video' | 'file' | 'sticker';
+export type MediaMessageType = 'image' | 'video' | 'file';
 
 export interface ChatAttachment {
+  type?: MediaMessageType;
+  fileId?: string;
+  fileName?: string;
+  fileSize?: number;
+  mimeType?: string;
   attachmentUrl?: string;
   attachmentName?: string;
   attachmentType?: AttachmentType;
@@ -52,6 +58,11 @@ export interface ChatMessage {
   senderAvatarUrl?: string;
   targetId: string; // 'class-10' or dm chatId
   createdAt: string; // ISO string
+  type?: MediaMessageType;
+  fileId?: string;
+  fileName?: string;
+  fileSize?: number;
+  mimeType?: string;
   attachmentUrl?: string;
   attachmentName?: string;
   attachmentType?: AttachmentType;
