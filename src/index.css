@@ -22,7 +22,8 @@
       inset 0 -1px 0 rgba(255, 255, 255, 0.05),
       0 20px 60px rgba(0, 0, 0, 0.4);
 
-    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --ease-spring: cubic-bezier(0.32, 1.48, 0.54, 1);
+    --ease-liquid: cubic-bezier(0.2, 0.9, 0.25, 1);
     --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
@@ -160,13 +161,27 @@
 
 .glass-input-shell {
   background: rgba(255, 255, 255, 0.09);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
   border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
     0 12px 36px rgba(0, 0, 0, 0.38);
   border-radius: 999px;
+  transition: transform 280ms var(--ease-spring),
+    border-color 240ms var(--ease-smooth),
+    background 240ms var(--ease-smooth),
+    box-shadow 280ms var(--ease-smooth);
+}
+
+.glass-input-shell:focus-within {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(100, 210, 255, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 3px rgba(10, 132, 255, 0.16),
+    0 16px 42px rgba(0, 0, 0, 0.44);
+  transform: translateY(-1px);
 }
 
 .glass-field {
@@ -256,19 +271,83 @@
 
 /* ==================== MESSAGE BUBBLES ==================== */
 .bubble-mine {
+  position: relative;
+  overflow: hidden;
   background: linear-gradient(135deg, #0A84FF 0%, #5E5CE6 100%);
   color: #FFFFFF;
   border-radius: 20px 20px 6px 20px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 24px rgba(10, 132, 255, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 8px 24px rgba(10, 132, 255, 0.28);
+  transition: transform 260ms var(--ease-spring), box-shadow 260ms var(--ease-smooth), filter 220ms var(--ease-smooth);
 }
 
 .bubble-other {
+  position: relative;
+  overflow: hidden;
   background: rgba(255, 255, 255, 0.1);
   color: #F5F5F7;
   border-radius: 20px 20px 20px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 24px rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 8px 24px rgba(0, 0, 0, 0.22);
+  transition: transform 260ms var(--ease-spring), box-shadow 260ms var(--ease-smooth), background 220ms var(--ease-smooth);
+}
+
+/* Buoyant liquid swell when long-pressing a message */
+.bubble-holding {
+  transform: scale(1.035) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 0 0 1.5px rgba(100, 210, 255, 0.48),
+    0 18px 44px rgba(0, 0, 0, 0.48) !important;
+  z-index: 20;
+}
+
+/* Diagonal liquid specular sheen on hover */
+.bubble-mine::after,
+.bubble-other::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.16) 45%,
+    rgba(255, 255, 255, 0.04) 55%,
+    transparent 75%
+  );
+  transform: translateX(-120%);
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+@media (hover: hover) {
+  .bubble-mine:hover::after,
+  .bubble-other:hover::after {
+    transform: translateX(120%);
+    transition: transform 720ms var(--ease-liquid);
+  }
+}
+
+/* Shared liquid nav pill indicator */
+.liquid-nav-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.09) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 8px 24px rgba(0, 0, 0, 0.24),
+    0 0 18px rgba(100, 210, 255, 0.1);
+}
+
+@keyframes onlinePulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 7px rgba(48, 209, 88, 0.85), 0 0 14px rgba(48, 209, 88, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 12px rgba(48, 209, 88, 1), 0 0 22px rgba(48, 209, 88, 0.65);
+  }
 }
 
 /* ==================== AVATAR & STATUS ==================== */
@@ -279,6 +358,7 @@
 .online-glow {
   background-color: #30D158;
   box-shadow: 0 0 8px rgba(48, 209, 88, 0.85), 0 0 16px rgba(48, 209, 88, 0.45);
+  animation: onlinePulseGlow 2.8s ease-in-out infinite;
 }
 
 .electric-glow {
@@ -443,14 +523,22 @@
 @media (prefers-reduced-motion: reduce) {
   .mesh-blob,
   .liquid-shimmer-ring::after,
-  .liquid-ripple-dot {
+  .liquid-ripple-dot,
+  .online-glow {
     animation: none !important;
   }
   .glass-btn-primary,
   .glass-btn-secondary,
   .glass-btn-ghost,
+  .glass-input-shell,
+  .bubble-mine,
+  .bubble-other,
   .ios-toggle-thumb {
     transition-duration: 100ms !important;
     transition-timing-function: ease !important;
+  }
+  .bubble-mine::after,
+  .bubble-other::after {
+    display: none !important;
   }
 }

@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import { Users, MessageSquare, User } from 'lucide-react';
 import { AppTab } from '../types';
 
@@ -31,9 +32,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         <div className="relative">
           <MessageSquare className="w-5 h-5" />
           {unreadCountTotal > 0 && (
-            <span className="absolute -top-1.5 -right-2.5 px-1.5 py-0.2 rounded-full bg-[#0A84FF] text-white text-[9px] font-semibold shadow-[0_2px_8px_rgba(10,132,255,0.5)]">
+            <motion.span
+              initial={{ scale: 0 }}
+              animate={{ scale: 1 }}
+              transition={{ type: 'spring', stiffness: 520, damping: 24 }}
+              className="absolute -top-1.5 -right-2.5 px-1.5 py-0.2 rounded-full bg-[#0A84FF] text-white text-[9px] font-semibold shadow-[0_2px_8px_rgba(10,132,255,0.5)]"
+            >
               {unreadCountTotal}
-            </span>
+            </motion.span>
           )}
         </div>
       ),
@@ -47,23 +53,43 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 
   return (
     <div className="lg:hidden px-2.5 sm:px-4 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] shrink-0 z-30 flex justify-center">
-      <nav className="w-full max-w-md h-[60px] glass-pill px-2 sm:px-3 flex items-center justify-around select-none">
+      <nav className="relative w-full max-w-md h-[62px] glass-pill px-2 sm:px-2.5 flex items-center justify-around select-none">
         {tabs.map((tab) => {
           const active = currentTab === tab.id;
           return (
-            <button
+            <motion.button
               key={tab.id}
               type="button"
+              whileTap={{ scale: 0.91 }}
+              transition={{ type: 'spring', stiffness: 520, damping: 28 }}
               onClick={() => onSelectTab(tab.id)}
-              className={`flex-1 max-w-[120px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-3 rounded-full transition-all active:scale-95 cursor-pointer ${
+              className={`relative flex-1 max-w-[126px] h-[48px] flex flex-col items-center justify-center gap-0.5 px-3 rounded-full transition-colors cursor-pointer ${
                 active
-                  ? 'bg-white/14 text-white border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]'
-                  : 'text-[#F5F5F7]/65 hover:text-white border border-transparent'
+                  ? 'text-white'
+                  : 'text-[#F5F5F7]/65 hover:text-white'
               }`}
             >
-              <span className={active ? 'text-[#64D2FF]' : ''}>{tab.icon}</span>
-              <span className="text-[11px] font-medium leading-none">{tab.label}</span>
-            </button>
+              {active && (
+                <motion.span
+                  layoutId="mobileDockActivePill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }}
+                  className="absolute inset-0 rounded-full liquid-nav-pill"
+                />
+              )}
+              <motion.span
+                animate={{
+                  scale: active ? 1.12 : 1,
+                  y: active ? -1 : 0,
+                }}
+                transition={{ type: 'spring', stiffness: 480, damping: 22 }}
+                className={`relative z-10 ${active ? 'text-[#64D2FF]' : ''}`}
+              >
+                {tab.icon}
+              </motion.span>
+              <span className="relative z-10 text-[11px] font-medium leading-none">
+                {tab.label}
+              </span>
+            </motion.button>
           );
         })}
       </nav>

@@ -35,6 +35,8 @@ import {
   toggleClass10MessageReaction,
   deleteDirectMessage,
   toggleDirectMessageReaction,
+  markClass10MessagesRead,
+  markDirectMessagesRead,
 } from './firebase';
 
 export default function App() {
@@ -436,6 +438,45 @@ export default function App() {
     }
   };
 
+  const applyLocalMarkRead = (
+    list: ChatMessage[],
+    messageIds: string[],
+    username: string
+  ): ChatMessage[] => {
+    const idSet = new Set(messageIds);
+    const userKey = username.trim().toLowerCase();
+    const nowIso = new Date().toISOString();
+    return list.map((m) => {
+      if (!idSet.has(m.id)) return m;
+      const existingReadBy = m.readBy || {};
+      if (existingReadBy[userKey]) return m;
+      return { ...m, readBy: { ...existingReadBy, [userKey]: nowIso } };
+    });
+  };
+
+  const handleMarkPublicRead = async (messageIds: string[]) => {
+    if (!currentUser || messageIds.length === 0) return;
+    setPublicMessages((prev) => applyLocalMarkRead(prev, messageIds, currentUser.username));
+    try {
+      await markClass10MessagesRead(messageIds, currentUser.username);
+    } catch (err) {
+      console.warn('Mark public read notice:', err);
+    }
+  };
+
+  const handleMarkDirectRead = async (chatId: string, messageIds: string[]) => {
+    if (!currentUser || !chatId || messageIds.length === 0) return;
+    setDmMessageMap((prev) => ({
+      ...prev,
+      [chatId]: applyLocalMarkRead(prev[chatId] || [], messageIds, currentUser.username),
+    }));
+    try {
+      await markDirectMessagesRead(chatId, messageIds, currentUser.username);
+    } catch (err) {
+      console.warn('Mark direct read notice:', err);
+    }
+  };
+
   // Update profile handler (persisted to Firestore by stable doc id)
   const handleUpdateUser = async (updated: Partial<UserProfile>) => {
     if (!currentUser) return;
@@ -583,10 +624,10 @@ export default function App() {
               <AnimatePresence mode="wait">
                 <motion.div
                   key={desktopTransitionKey}
-                  initial={{ opacity: 0, x: 16 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                  initial={{ opacity: 0, scale: 0.98, y: 8, filter: 'blur(6px)' }}
+                  animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+                  exit={{ opacity: 0, scale: 0.985, y: -4, filter: 'blur(6px)' }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 32, mass: 0.85 }}
                   className="flex-1 h-full w-full flex flex-col overflow-hidden"
                 >
                   {currentTab === 'public' && (
@@ -596,6 +637,7 @@ export default function App() {
                       onSendMessage={handleSendPublicMessage}
                       onDeleteMessage={handleDeletePublicMessage}
                       onToggleReaction={handleTogglePublicReaction}
+                      onMarkRead={handleMarkPublicRead}
                       onlineCount={onlineCount}
                       registeredUsers={registeredUsers}
                       onInspectUser={handleOpenProfileCard}
@@ -611,6 +653,7 @@ export default function App() {
                         onSendMessage={(text, attachment) => handleSendDirectMessage(activeConversation.id, text, attachment)}
                         onDeleteMessage={(msgId) => handleDeleteDirectMessage(activeConversation.id, msgId)}
                         onToggleReaction={(msgId, emoji) => handleToggleDirectReaction(activeConversation.id, msgId, emoji)}
+                        onMarkRead={(ids) => handleMarkDirectRead(activeConversation.id, ids)}
                         registeredUsers={registeredUsers}
                         onInspectUser={handleOpenProfileCard}
                         isParticipantOnline={isUserTrulyOnline(
@@ -662,10 +705,10 @@ export default function App() {
             <AnimatePresence mode="wait">
               <motion.div
                 key={mobileTransitionKey}
-                initial={{ opacity: 0, x: 16 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, scale: 0.98 }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                initial={{ opacity: 0, scale: 0.975, y: 10, filter: 'blur(6px)' }}
+                animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+                exit={{ opacity: 0, scale: 0.985, y: -6, filter: 'blur(6px)' }}
+                transition={{ type: 'spring', stiffness: 380, damping: 32, mass: 0.82 }}
                 className="flex-1 h-full w-full flex flex-col overflow-hidden"
               >
                 {currentTab === 'public' && (
@@ -675,6 +718,7 @@ export default function App() {
                     onSendMessage={handleSendPublicMessage}
                     onDeleteMessage={handleDeletePublicMessage}
                     onToggleReaction={handleTogglePublicReaction}
+                    onMarkRead={handleMarkPublicRead}
                     onlineCount={onlineCount}
                     registeredUsers={registeredUsers}
                     onInspectUser={handleOpenProfileCard}
@@ -691,6 +735,7 @@ export default function App() {
                       onSendMessage={(text, attachment) => handleSendDirectMessage(activeConversation.id, text, attachment)}
                       onDeleteMessage={(msgId) => handleDeleteDirectMessage(activeConversation.id, msgId)}
                       onToggleReaction={(msgId, emoji) => handleToggleDirectReaction(activeConversation.id, msgId, emoji)}
+                      onMarkRead={(ids) => handleMarkDirectRead(activeConversation.id, ids)}
                       onBack={() => setActiveChatId(null)}
                       registeredUsers={registeredUsers}
                       onInspectUser={handleOpenProfileCard}
@@ -761,10 +806,10 @@ export default function App() {
               className="fixed inset-0 z-50 md:hidden bg-black/45 backdrop-blur-[8px] flex"
             >
               <motion.div
-                initial={{ x: '-100%' }}
-                animate={{ x: 0 }}
-                exit={{ x: '-100%' }}
-                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                initial={{ x: '-100%', opacity: 0.6 }}
+                animate={{ x: 0, opacity: 1 }}
+                exit={{ x: '-100%', opacity: 0.5 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 34, mass: 0.9 }}
                 onClick={(e) => e.stopPropagation()}
                 className="w-[min(86vw,320px)] h-full glass-modal rounded-l-none rounded-r-[24px] flex flex-col overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
               >

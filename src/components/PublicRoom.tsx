@@ -5,7 +5,7 @@ import { ChatMessage, ChatAttachment, UserProfile, isCreator } from '../types';
 import { CreatorBadge } from './CreatorBadge';
 import { StickerPicker } from './StickerPicker';
 import { MessageAttachment } from './MessageAttachment';
-import { MessageActionBar, ReactionPills } from './MessageActions';
+import { MessageActionBar, ReactionPills, MessageReadInfoModal, getMessageReaders } from './MessageActions';
 import { uploadChatImage } from '../firebase';
 
 interface PublicRoomProps {
@@ -14,6 +14,7 @@ interface PublicRoomProps {
   onSendMessage: (text: string, attachment?: ChatAttachment) => void;
   onDeleteMessage?: (messageId: string) => void;
   onToggleReaction?: (messageId: string, emoji: string) => void;
+  onMarkRead?: (messageIds: string[]) => void;
   onlineCount?: number;
   registeredUsers?: UserProfile[];
   onInspectUser?: (user: UserProfile) => void;
@@ -26,6 +27,7 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
   onSendMessage,
   onDeleteMessage,
   onToggleReaction,
+  onMarkRead,
   onlineCount = 28,
   registeredUsers = [],
   onInspectUser,
@@ -38,13 +40,19 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [showStickerPicker, setShowStickerPicker] = useState(false);
 
-  // Message actions & Instagram-style reactions
+  // Message actions & Instagram-style reactions (long-press trigger)
   const [hoveredMsgId, setHoveredMsgId] = useState<string | null>(null);
   const [activeActionMsgId, setActiveActionMsgId] = useState<string | null>(null);
+  const [pressingMsgId, setPressingMsgId] = useState<string | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [heartBurstMsgId, setHeartBurstMsgId] = useState<string | null>(null);
+  const [infoMsgId, setInfoMsgId] = useState<string | null>(null);
   const lastTapRef = useRef<{ id: string; time: number } | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const pressStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressFiredRef = useRef(false);
+  const markedReadRef = useRef<Set<string>>(new Set());
 
   // Rate Limiting / Spam Ban State
   const [isMuted, setIsMuted] = useState(false);
@@ -53,6 +61,86 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Mark unread messages from classmates as read automatically when visible
+  useEffect(() => {
+    if (!onMarkRead || messages.length === 0) return;
+    const userKey = currentUser.username.trim().toLowerCase();
+
+    const flushUnread = () => {
+      if (document.visibilityState !== 'visible') return;
+      const toMark: string[] = [];
+      for (const m of messages) {
+        if (!m.id || m.id.startsWith('msg-')) continue;
+        const isMineMsg =
+          m.senderId === currentUser.id ||
+          m.senderName.trim().toLowerCase() === userKey;
+        if (isMineMsg) continue;
+        if (m.readBy && m.readBy[userKey]) continue;
+        if (markedReadRef.current.has(m.id)) continue;
+        markedReadRef.current.add(m.id);
+        toMark.push(m.id);
+      }
+      if (toMark.length > 0) {
+        onMarkRead(toMark);
+      }
+    };
+
+    flushUnread();
+    document.addEventListener('visibilitychange', flushUnread);
+    return () => {
+      document.removeEventListener('visibilitychange', flushUnread);
+    };
+  }, [messages, currentUser.id, currentUser.username, onMarkRead]);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    pressStartPosRef.current = null;
+    setPressingMsgId(null);
+  };
+
+  const handleMessagePointerDown = (
+    e: React.PointerEvent,
+    msgId: string
+  ) => {
+    // Only trigger long-press for primary button / touch
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    clearLongPress();
+    longPressFiredRef.current = false;
+    pressStartPosRef.current = { x: e.clientX, y: e.clientY };
+    setPressingMsgId(msgId);
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressFiredRef.current = true;
+      setPressingMsgId(null);
+      setActiveActionMsgId(msgId);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(15);
+        } catch {
+          // Ignore vibrate errors on restricted devices
+        }
+      }
+    }, 450);
+  };
+
+  const handleMessagePointerMove = (e: React.PointerEvent) => {
+    if (!pressStartPosRef.current || !longPressTimerRef.current) return;
+    const dx = Math.abs(e.clientX - pressStartPosRef.current.x);
+    const dy = Math.abs(e.clientY - pressStartPosRef.current.y);
+    if (dx > 10 || dy > 10) {
+      clearLongPress();
+    }
+  };
 
   const handleCopyMessage = (msg: ChatMessage) => {
     const content = msg.text || msg.sticker || msg.imageUrl || msg.attachmentUrl || '';
@@ -75,6 +163,11 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
   };
 
   const handleBubbleClick = (msgId: string) => {
+    // Suppress trailing click immediately after a long-press opened the menu
+    if (longPressFiredRef.current) {
+      longPressFiredRef.current = false;
+      return;
+    }
     const now = Date.now();
     if (lastTapRef.current && lastTapRef.current.id === msgId && now - lastTapRef.current.time < 280) {
       lastTapRef.current = null;
@@ -83,7 +176,10 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
       return;
     }
     lastTapRef.current = { id: msgId, time: now };
-    setActiveActionMsgId((prev) => (prev === msgId ? null : msgId));
+    // Normal single tap only dismisses an open reaction bar (long-press opens it)
+    if (activeActionMsgId) {
+      setActiveActionMsgId(null);
+    }
   };
 
   const scrollToBottom = (smooth = true) => {
@@ -320,15 +416,24 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
             onDeleteMessage && (isMine || isCreator(currentUser.username))
           );
           const showActionBar = activeActionMsgId === msg.id || hoveredMsgId === msg.id;
+          const readers = getMessageReaders(msg, registeredUsers);
+          const isPressing = pressingMsgId === msg.id;
 
           return (
             <motion.div
               key={msg.id || index}
-              initial={{ opacity: 0, y: 8, x: isMine ? 12 : -12 }}
-              animate={{ opacity: 1, y: 0, x: 0 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              onMouseEnter={() => setHoveredMsgId(msg.id)}
-              onMouseLeave={() => setHoveredMsgId((prev) => (prev === msg.id ? null : prev))}
+              initial={{ opacity: 0, y: 12, scale: 0.92, filter: 'blur(6px)' }}
+              animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+              transition={{ type: 'spring', stiffness: 400, damping: 28, mass: 0.8 }}
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') setHoveredMsgId(msg.id);
+              }}
+              onPointerLeave={(e) => {
+                if (e.pointerType === 'mouse') {
+                  setHoveredMsgId((prev) => (prev === msg.id ? null : prev));
+                }
+                clearLongPress();
+              }}
               className={`relative flex flex-col ${isMine ? 'items-end' : 'items-start'} space-y-1`}
             >
               {/* Sender name for others when grouped */}
@@ -361,7 +466,7 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
                   isMine ? 'items-end' : 'items-start'
                 } max-w-[88%] sm:max-w-[78%] md:max-w-md`}
               >
-                {/* Floating Instagram-style Reaction + Copy + Delete Bar */}
+                {/* Floating Instagram-style Reaction + Info + Copy + Delete Bar */}
                 <div
                   className={`absolute -top-10 z-30 ${
                     isMine ? 'right-0' : 'left-0'
@@ -377,6 +482,7 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
                     onReact={(emoji) => onToggleReaction?.(msg.id, emoji)}
                     onCopy={() => handleCopyMessage(msg)}
                     onDelete={() => onDeleteMessage?.(msg.id)}
+                    onShowInfo={() => setInfoMsgId(msg.id)}
                     onClose={() => {
                       setActiveActionMsgId(null);
                       setHoveredMsgId(null);
@@ -384,50 +490,82 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
                   />
                 </div>
 
-                {/* Message Bubble or Standalone Sticker */}
+                {/* Message Bubble or Standalone Sticker (long press to react) */}
                 {msg.sticker && !msg.text ? (
                   <div
+                    onPointerDown={(e) => handleMessagePointerDown(e, msg.id)}
+                    onPointerMove={handleMessagePointerMove}
+                    onPointerUp={clearLongPress}
+                    onPointerCancel={clearLongPress}
+                    onContextMenu={(e) => e.preventDefault()}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleBubbleClick(msg.id);
                     }}
-                    className={`relative flex flex-col cursor-pointer select-none ${
+                    className={`relative flex flex-col cursor-pointer select-none transition-transform duration-200 ${
                       isMine ? 'items-end' : 'items-start'
-                    }`}
+                    } ${isPressing || activeActionMsgId === msg.id ? 'scale-[1.04]' : ''}`}
                   >
                     <MessageAttachment message={msg} isMine={isMine} />
                     <AnimatePresence>
                       {heartBurstMsgId === msg.id && (
                         <motion.span
-                          initial={{ opacity: 0, scale: 0.4 }}
-                          animate={{ opacity: 1, scale: 1.35 }}
-                          exit={{ opacity: 0, scale: 1.8 }}
-                          transition={{ duration: 0.45 }}
-                          className="absolute inset-0 flex items-center justify-center text-4xl pointer-events-none drop-shadow-[0_4px_16px_rgba(255,55,95,0.75)]"
+                          initial={{ opacity: 0, scale: 0.25, rotate: -14 }}
+                          animate={{ opacity: 1, scale: 1.45, rotate: 0 }}
+                          exit={{ opacity: 0, scale: 2, y: -14 }}
+                          transition={{ type: 'spring', stiffness: 460, damping: 18 }}
+                          className="absolute inset-0 flex items-center justify-center text-4xl pointer-events-none drop-shadow-[0_6px_22px_rgba(255,55,95,0.85)]"
                         >
                           ❤️
                         </motion.span>
                       )}
                     </AnimatePresence>
-                    <div className="flex items-center gap-1 mt-1 px-1.5 text-[11px] text-[#F5F5F7]/60">
+                    <div className="flex items-center gap-1.5 mt-1 px-1.5 text-[11px] text-[#F5F5F7]/60">
                       <span>{formattedTime}</span>
-                      {isMine && <CheckCheck className="w-3 h-3 text-[#64D2FF]" />}
+                      {isMine && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInfoMsgId(msg.id);
+                          }}
+                          className="inline-flex items-center gap-1 hover:text-[#64D2FF] transition-colors cursor-pointer"
+                          title="View who read this message"
+                        >
+                          <CheckCheck
+                            className={`w-3.5 h-3.5 ${
+                              readers.length > 0 ? 'text-[#64D2FF]' : 'text-white/55'
+                            }`}
+                          />
+                          {readers.length > 0 && (
+                            <span className="text-[10px] font-medium text-[#64D2FF]">
+                              Seen by {readers.length}
+                            </span>
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ) : (
                   <div
+                    onPointerDown={(e) => handleMessagePointerDown(e, msg.id)}
+                    onPointerMove={handleMessagePointerMove}
+                    onPointerUp={clearLongPress}
+                    onPointerCancel={clearLongPress}
+                    onContextMenu={(e) => e.preventDefault()}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleBubbleClick(msg.id);
                     }}
-                    className={`relative w-full px-3.5 sm:px-4 py-2.5 break-words cursor-pointer transition-transform active:scale-[0.985] ${
+                    className={`relative w-full px-3.5 sm:px-4 py-2.5 break-words cursor-pointer select-none ${
                       isMine ? 'bubble-mine' : 'bubble-other'
-                    }`}
+                    } ${isPressing || activeActionMsgId === msg.id ? 'bubble-holding' : ''}`}
                   >
                     <MessageAttachment message={msg} isMine={isMine} />
 
                     {msg.text && (
-                      <p className="text-[15px] font-normal leading-relaxed whitespace-pre-wrap select-text">
+                      <p className="text-[15px] font-normal leading-relaxed whitespace-pre-wrap">
                         {msg.text}
                       </p>
                     )}
@@ -435,11 +573,11 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
                     <AnimatePresence>
                       {heartBurstMsgId === msg.id && (
                         <motion.span
-                          initial={{ opacity: 0, scale: 0.4 }}
-                          animate={{ opacity: 1, scale: 1.35 }}
-                          exit={{ opacity: 0, scale: 1.8 }}
-                          transition={{ duration: 0.45 }}
-                          className="absolute inset-0 flex items-center justify-center text-4xl pointer-events-none drop-shadow-[0_4px_16px_rgba(255,55,95,0.75)]"
+                          initial={{ opacity: 0, scale: 0.25, rotate: -14 }}
+                          animate={{ opacity: 1, scale: 1.45, rotate: 0 }}
+                          exit={{ opacity: 0, scale: 2, y: -14 }}
+                          transition={{ type: 'spring', stiffness: 460, damping: 18 }}
+                          className="absolute inset-0 flex items-center justify-center text-4xl pointer-events-none drop-shadow-[0_6px_22px_rgba(255,55,95,0.85)]"
                         >
                           ❤️
                         </motion.span>
@@ -447,12 +585,34 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
                     </AnimatePresence>
 
                     <div
-                      className={`flex items-center justify-end gap-1 mt-1 text-[11px] ${
-                        isMine ? 'text-white/70' : 'text-[#F5F5F7]/60'
+                      className={`flex items-center justify-end gap-1.5 mt-1 text-[11px] ${
+                        isMine ? 'text-white/75' : 'text-[#F5F5F7]/60'
                       }`}
                     >
                       <span>{formattedTime}</span>
-                      {isMine && <CheckCheck className="w-3.5 h-3.5 text-white/80" />}
+                      {isMine && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInfoMsgId(msg.id);
+                          }}
+                          className="inline-flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
+                          title="View who read this message"
+                        >
+                          <CheckCheck
+                            className={`w-3.5 h-3.5 ${
+                              readers.length > 0 ? 'text-[#64D2FF]' : 'text-white/60'
+                            }`}
+                          />
+                          {readers.length > 0 && (
+                            <span className="text-[10px] font-medium text-white/90">
+                              Seen by {readers.length}
+                            </span>
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -469,6 +629,13 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
         })}
         <div ref={messagesEndRef} />
       </div>
+
+      {/* Read Receipts Info Modal */}
+      <MessageReadInfoModal
+        message={infoMsgId ? messages.find((m) => m.id === infoMsgId) || null : null}
+        registeredUsers={registeredUsers}
+        onClose={() => setInfoMsgId(null)}
+      />
 
       {/* Upload Error Notice */}
       {uploadError && (

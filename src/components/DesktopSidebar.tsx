@@ -83,21 +83,34 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
               <motion.button
                 key={item.id}
                 type="button"
+                whileHover={{ x: 2 }}
                 whileTap={{ scale: 0.96 }}
+                transition={{ type: 'spring', stiffness: 460, damping: 30 }}
                 onClick={() => onSelectTab(item.id)}
-                className={`relative w-full h-11 px-4 rounded-full text-[14px] font-medium flex items-center justify-between transition-all cursor-pointer ${
+                className={`relative w-full h-11 px-4 rounded-full text-[14px] font-medium flex items-center justify-between transition-colors cursor-pointer ${
                   active
-                    ? 'text-white bg-white/14 border border-white/24 shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_6px_20px_rgba(0,0,0,0.2)]'
-                    : 'text-[#F5F5F7]/70 hover:text-[#F5F5F7] hover:bg-white/8 border border-transparent'
+                    ? 'text-white'
+                    : 'text-[#F5F5F7]/70 hover:text-[#F5F5F7] hover:bg-white/6'
                 }`}
               >
-                <div className="flex items-center gap-3">
-                  <span className={active ? 'text-[#64D2FF]' : 'text-[#F5F5F7]/65'}>
+                {active && (
+                  <motion.span
+                    layoutId="desktopSidebarActivePill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.85 }}
+                    className="absolute inset-0 rounded-full liquid-nav-pill -z-0"
+                  />
+                )}
+                <div className="relative z-10 flex items-center gap-3">
+                  <motion.span
+                    animate={{ scale: active ? 1.08 : 1 }}
+                    transition={{ type: 'spring', stiffness: 500, damping: 24 }}
+                    className={active ? 'text-[#64D2FF]' : 'text-[#F5F5F7]/65'}
+                  >
                     {item.icon}
-                  </span>
+                  </motion.span>
                   <span>{item.label}</span>
                 </div>
-                {item.badge}
+                <span className="relative z-10">{item.badge}</span>
               </motion.button>
             );
           })}

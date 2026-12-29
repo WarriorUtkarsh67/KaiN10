@@ -68,7 +68,7 @@ service cloud.firestore {
           'text', 'senderId', 'senderName', 'senderAvatarColor',
           'senderAvatarUrl', 'targetId', 'createdAt', 'imageUrl',
           'attachmentUrl', 'attachmentName', 'attachmentType',
-          'sticker', 'reactions'
+          'sticker', 'reactions', 'readBy'
         ])
         && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 32
@@ -86,7 +86,10 @@ service cloud.firestore {
           || data.attachmentType in ['image', 'sticker'])
         && (!( 'reactions' in data )
           || data.reactions == null
-          || (data.reactions is map && data.reactions.size() <= 20));
+          || (data.reactions is map && data.reactions.size() <= 20))
+        && (!( 'readBy' in data )
+          || data.readBy == null
+          || (data.readBy is map && data.readBy.size() <= 200));
     }
 
     function isValidChatPayload(data) {
@@ -173,7 +176,7 @@ service cloud.firestore {
           && isValidId(chatId)
           && isValidId(messageId)
           && isValidMessagePayload(request.resource.data)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']);
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'readBy']);
         allow delete: if isAllowedSession() && isValidId(chatId) && isValidId(messageId);
       }
     }
@@ -191,7 +194,7 @@ service cloud.firestore {
         && isValidId(roomId)
         && isValidId(messageId)
         && isValidMessagePayload(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'readBy']);
       allow delete: if isAllowedSession() && isValidId(roomId) && isValidId(messageId);
     }
 

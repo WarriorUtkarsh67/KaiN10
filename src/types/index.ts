@@ -58,6 +58,7 @@ export interface ChatMessage {
   imageUrl?: string;
   sticker?: string;
   reactions?: Record<string, string[]>;
+  readBy?: Record<string, string>; // lowercase username -> ISO timestamp
 }
 
 export interface DirectConversation {

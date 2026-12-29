@@ -25,6 +25,7 @@ import {
   limit,
   deleteDoc,
   getDocs,
+  writeBatch,
 } from 'firebase/firestore';
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -467,6 +468,42 @@ export async function toggleClass10MessageReaction(
 }
 
 /**
+ * Shared helper to mark multiple messages as read in one atomic batch
+ * using merge writes so keys with hyphens/underscores are safe and never overwrite others
+ */
+async function markMessagesReadBatch(
+  refs: ReturnType<typeof doc>[],
+  username: string
+): Promise<void> {
+  const userKey = username.trim().toLowerCase();
+  if (!userKey || refs.length === 0) return;
+
+  const nowIso = new Date().toISOString();
+  // Commit in chunks of 400 to stay safely under Firestore's 500-op batch limit
+  for (let i = 0; i < refs.length; i += 400) {
+    const batch = writeBatch(db);
+    const slice = refs.slice(i, i + 400);
+    for (const ref of slice) {
+      batch.set(ref, { readBy: { [userKey]: nowIso } }, { merge: true });
+    }
+    await batch.commit();
+  }
+}
+
+/**
+ * Mark Class 10 public room messages as read by username
+ */
+export async function markClass10MessagesRead(
+  messageIds: string[],
+  username: string
+): Promise<void> {
+  const validIds = messageIds.filter((id) => Boolean(id) && !id.startsWith('msg-'));
+  if (validIds.length === 0) return;
+  const refs = validIds.map((id) => doc(db, 'rooms', 'class-10', 'messages', id));
+  await markMessagesReadBatch(refs, username);
+}
+
+/**
  * Real-time subscription to ALL real users registered in Firestore users collection
  */
 export function subscribeToRegisteredUsers(
@@ -645,6 +682,21 @@ export async function toggleDirectMessageReaction(
     emoji,
     username
   );
+}
+
+/**
+ * Mark direct chat messages as read by username
+ */
+export async function markDirectMessagesRead(
+  chatId: string,
+  messageIds: string[],
+  username: string
+): Promise<void> {
+  if (!chatId) return;
+  const validIds = messageIds.filter((id) => Boolean(id) && !id.startsWith('msg-dm-'));
+  if (validIds.length === 0) return;
+  const refs = validIds.map((id) => doc(db, 'chats', chatId, 'messages', id));
+  await markMessagesReadBatch(refs, username);
 }
 
 /**

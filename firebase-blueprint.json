@@ -42,6 +42,7 @@
         "attachmentType": { "type": "string", "enum": ["image", "sticker"] },
         "sticker": { "type": "string", "description": "Sticker glyph or identifier", "maxLength": 64 },
         "reactions": { "type": "object", "description": "Map of emoji to array of lowercase usernames who reacted" },
+        "readBy": { "type": "object", "description": "Map of lowercase username to ISO timestamp when the user read the message" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "text", "senderId", "senderName", "targetId", "createdAt"]
