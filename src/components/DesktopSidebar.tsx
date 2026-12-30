@@ -88,15 +88,24 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
         </div>
 
         <nav className="space-y-1.5">
-          {navItems.map((item) => {
+          {navItems.map((item, idx) => {
             const active = currentTab === item.id;
+            const activeIconRotate =
+              item.id === 'settings' ? 45 : item.id === 'stories' ? -10 : 0;
             return (
               <motion.button
                 key={item.id}
                 type="button"
-                whileHover={{ x: 2 }}
-                whileTap={{ scale: 0.96 }}
-                transition={{ type: 'spring', stiffness: 460, damping: 30 }}
+                initial={{ opacity: 0, x: -10 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 380,
+                  damping: 28,
+                  delay: idx * 0.045,
+                }}
+                whileHover={{ x: 3 }}
+                whileTap={{ scale: 0.95 }}
                 onClick={() => onSelectTab(item.id)}
                 className={`relative w-full h-11 px-4 rounded-full text-[14px] font-medium flex items-center justify-between transition-colors cursor-pointer ${
                   active
@@ -107,14 +116,17 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                 {active && (
                   <motion.span
                     layoutId="desktopSidebarActivePill"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.85 }}
+                    transition={{ type: 'spring', stiffness: 360, damping: 26, mass: 0.9 }}
                     className="absolute inset-0 rounded-full liquid-nav-pill -z-0"
                   />
                 )}
                 <div className="relative z-10 flex items-center gap-3">
                   <motion.span
-                    animate={{ scale: active ? 1.08 : 1 }}
-                    transition={{ type: 'spring', stiffness: 500, damping: 24 }}
+                    animate={{
+                      scale: active ? 1.12 : 1,
+                      rotate: active ? activeIconRotate : 0,
+                    }}
+                    transition={{ type: 'spring', stiffness: 460, damping: 20 }}
                     className={active ? 'text-[#64D2FF]' : 'text-[#F5F5F7]/65'}
                   >
                     {item.icon}

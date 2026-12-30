@@ -119,6 +119,23 @@
   animation: blobDriftFour 36s ease-in-out infinite alternate;
 }
 
+@keyframes blobDriftFive {
+  0% { transform: translate(-6%, 8%) scale(0.96); }
+  50% { transform: translate(10%, -8%) scale(1.14); }
+  100% { transform: translate(4%, 12%) scale(1.02); }
+}
+
+.mesh-blob-5 {
+  background: radial-gradient(circle, rgba(10, 132, 255, 0.42) 0%, rgba(10, 132, 255, 0) 70%);
+  animation: blobDriftFive 26s ease-in-out infinite alternate;
+}
+
+.liquid-parallax-layer {
+  transform: translate3d(var(--px, 0px), var(--py, 0px), 0);
+  transition: transform 600ms var(--ease-liquid);
+  will-change: transform;
+}
+
 /* ==================== CORE LIQUID GLASS MATERIALS ==================== */
 .glass-panel {
   background: rgba(255, 255, 255, 0.08);
@@ -270,6 +287,32 @@
 }
 
 /* ==================== MESSAGE BUBBLES ==================== */
+@keyframes liquidBubbleInMine {
+  0% {
+    opacity: 0;
+    transform: translate3d(10px, 10px, 0) scale(0.92);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes liquidBubbleInOther {
+  0% {
+    opacity: 0;
+    transform: translate3d(-10px, 10px, 0) scale(0.92);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
 .bubble-mine {
   position: relative;
   overflow: hidden;
@@ -278,6 +321,7 @@
   border-radius: 20px 20px 6px 20px;
   border: 1px solid rgba(255, 255, 255, 0.24);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 8px 24px rgba(10, 132, 255, 0.28);
+  animation: liquidBubbleInMine 320ms var(--ease-liquid) both;
   transition: transform 260ms var(--ease-spring), box-shadow 260ms var(--ease-smooth), filter 220ms var(--ease-smooth);
 }
 
@@ -289,6 +333,7 @@
   border-radius: 20px 20px 20px 6px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 8px 24px rgba(0, 0, 0, 0.22);
+  animation: liquidBubbleInOther 320ms var(--ease-liquid) both;
   transition: transform 260ms var(--ease-spring), box-shadow 260ms var(--ease-smooth), background 220ms var(--ease-smooth);
 }
 
@@ -328,17 +373,37 @@
 }
 
 /* Shared liquid nav pill indicator */
+@keyframes liquidNavGlint {
+  0%, 100% { opacity: 0.45; transform: translateX(-30%); }
+  50% { opacity: 0.85; transform: translateX(30%); }
+}
+
 .liquid-nav-pill {
+  overflow: hidden;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.22) 0%,
     rgba(255, 255, 255, 0.09) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
-    0 8px 24px rgba(0, 0, 0, 0.24),
-    0 0 18px rgba(100, 210, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.52),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 8px 24px rgba(0, 0, 0, 0.26),
+    0 0 22px rgba(100, 210, 255, 0.14);
+}
+
+.liquid-nav-pill::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.22) 50%,
+    transparent 80%
+  );
+  pointer-events: none;
+  animation: liquidNavGlint 6s ease-in-out infinite;
 }
 
 @keyframes onlinePulseGlow {
@@ -475,12 +540,20 @@
   height: 25px;
   border-radius: 999px;
   background: #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-  transition: transform 260ms var(--ease-spring);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: transform 280ms var(--ease-spring), width 180ms var(--ease-liquid);
+}
+
+.ios-toggle:active .ios-toggle-thumb {
+  width: 31px;
 }
 
 .ios-toggle[data-checked='true'] .ios-toggle-thumb {
   transform: translateX(20px);
+}
+
+.ios-toggle[data-checked='true']:active .ios-toggle-thumb {
+  transform: translateX(14px);
 }
 
 /* Subtle glass scrollbar */
@@ -524,8 +597,15 @@
   .mesh-blob,
   .liquid-shimmer-ring::after,
   .liquid-ripple-dot,
-  .online-glow {
+  .online-glow,
+  .liquid-nav-pill::before,
+  .bubble-mine,
+  .bubble-other {
     animation: none !important;
+  }
+  .liquid-parallax-layer {
+    transform: none !important;
+    transition: none !important;
   }
   .glass-btn-primary,
   .glass-btn-secondary,

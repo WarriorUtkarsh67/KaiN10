@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { MessageSquare, User, Sparkles, Settings } from 'lucide-react';
 import { AppTab } from '../types';
+import { useLiquidGlassSurface } from './LiquidBackground';
 
 interface MobileBottomNavProps {
   currentTab: AppTab;
@@ -16,6 +17,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   unreadCountTotal,
   unseenStoriesCount = 0,
 }) => {
+  const glassEvents = useLiquidGlassSurface();
   const tabs: { id: AppTab; label: string; icon: React.ReactNode }[] = [
     {
       id: 'chats',
@@ -64,15 +66,20 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 
   return (
     <div className="lg:hidden px-2.5 sm:px-4 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] shrink-0 z-30 flex justify-center">
-      <nav className="relative w-full max-w-md h-[62px] glass-pill px-2 sm:px-2.5 flex items-center justify-around select-none">
+      <nav
+        {...glassEvents}
+        className="relative w-full max-w-md h-[62px] glass-pill liquid-specular liquid-shimmer-ring px-2 sm:px-2.5 flex items-center justify-around select-none"
+      >
         {tabs.map((tab) => {
           const active = currentTab === tab.id;
+          const activeIconRotate =
+            tab.id === 'settings' ? 45 : tab.id === 'stories' ? -10 : 0;
           return (
             <motion.button
               key={tab.id}
               type="button"
-              whileTap={{ scale: 0.91 }}
-              transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+              whileTap={{ scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 520, damping: 24 }}
               onClick={() => onSelectTab(tab.id)}
               className={`relative flex-1 max-w-[126px] h-[48px] flex flex-col items-center justify-center gap-0.5 px-3 rounded-full transition-colors cursor-pointer ${
                 active
@@ -83,23 +90,28 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               {active && (
                 <motion.span
                   layoutId="mobileDockActivePill"
-                  transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }}
+                  transition={{ type: 'spring', stiffness: 350, damping: 25, mass: 0.9 }}
                   className="absolute inset-0 rounded-full liquid-nav-pill"
                 />
               )}
               <motion.span
                 animate={{
-                  scale: active ? 1.12 : 1,
-                  y: active ? -1 : 0,
+                  scale: active ? 1.14 : 1,
+                  y: active ? -1.5 : 0,
+                  rotate: active ? activeIconRotate : 0,
                 }}
-                transition={{ type: 'spring', stiffness: 480, damping: 22 }}
+                transition={{ type: 'spring', stiffness: 460, damping: 20 }}
                 className={`relative z-10 ${active ? 'text-[#64D2FF]' : ''}`}
               >
                 {tab.icon}
               </motion.span>
-              <span className="relative z-10 text-[11px] font-medium leading-none">
+              <motion.span
+                animate={{ opacity: active ? 1 : 0.78 }}
+                transition={{ duration: 0.16 }}
+                className="relative z-10 text-[11px] font-medium leading-none"
+              >
                 {tab.label}
-              </span>
+              </motion.span>
             </motion.button>
           );
         })}

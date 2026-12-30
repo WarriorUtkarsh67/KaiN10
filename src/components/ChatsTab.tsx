@@ -155,36 +155,57 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
           <button
             type="button"
             onClick={() => setActiveSubView('chats')}
-            className={`py-1.5 px-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-              activeSubView === 'chats' ? 'glass-btn-primary' : 'text-[#F5F5F7]/65 hover:text-white'
+            className={`relative py-1.5 px-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              activeSubView === 'chats' ? 'text-white' : 'text-[#F5F5F7]/65 hover:text-white'
             }`}
           >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>Chats</span>
+            {activeSubView === 'chats' && (
+              <motion.span
+                layoutId="chatsSubViewPill"
+                transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
+                className="absolute inset-0 rounded-full glass-btn-primary -z-0"
+              />
+            )}
+            <MessageSquare className="relative z-10 w-3.5 h-3.5" />
+            <span className="relative z-10">Chats</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveSubView('find')}
-            className={`py-1.5 px-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-              activeSubView === 'find' ? 'glass-btn-primary' : 'text-[#F5F5F7]/65 hover:text-white'
+            className={`relative py-1.5 px-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              activeSubView === 'find' ? 'text-white' : 'text-[#F5F5F7]/65 hover:text-white'
             }`}
           >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>Find</span>
+            {activeSubView === 'find' && (
+              <motion.span
+                layoutId="chatsSubViewPill"
+                transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
+                className="absolute inset-0 rounded-full glass-btn-primary -z-0"
+              />
+            )}
+            <UserPlus className="relative z-10 w-3.5 h-3.5" />
+            <span className="relative z-10">Find</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveSubView('requests')}
-            className={`relative py-1.5 px-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-              activeSubView === 'requests' ? 'glass-btn-primary' : 'text-[#F5F5F7]/65 hover:text-white'
+            className={`relative py-1.5 px-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              activeSubView === 'requests' ? 'text-white' : 'text-[#F5F5F7]/65 hover:text-white'
             }`}
           >
-            <Inbox className="w-3.5 h-3.5" />
-            <span>Inbox</span>
+            {activeSubView === 'requests' && (
+              <motion.span
+                layoutId="chatsSubViewPill"
+                transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
+                className="absolute inset-0 rounded-full glass-btn-primary -z-0"
+              />
+            )}
+            <Inbox className="relative z-10 w-3.5 h-3.5" />
+            <span className="relative z-10">Inbox</span>
             {incomingRequests.length > 0 && (
-              <span className="w-2 h-2 rounded-full bg-[#FF453A] shadow-[0_0_8px_rgba(255,69,58,0.8)]" />
+              <span className="relative z-10 w-2 h-2 rounded-full bg-[#FF453A] shadow-[0_0_8px_rgba(255,69,58,0.8)]" />
             )}
           </button>
         </div>
@@ -239,20 +260,30 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
-              {(['all', 'direct', 'groups'] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setChatFilter(f)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold capitalize cursor-pointer transition-colors ${
-                    chatFilter === f
-                      ? 'bg-white/18 text-white border border-white/25'
-                      : 'text-white/55 hover:text-white hover:bg-white/8 border border-transparent'
-                  }`}
-                >
-                  {f}
-                </button>
-              ))}
+              {(['all', 'direct', 'groups'] as const).map((f) => {
+                const isActive = chatFilter === f;
+                return (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setChatFilter(f)}
+                    className={`relative px-2.5 py-1 rounded-full text-[11px] font-semibold capitalize cursor-pointer transition-colors ${
+                      isActive
+                        ? 'text-white'
+                        : 'text-white/55 hover:text-white hover:bg-white/8'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="chatsFilterPill"
+                        transition={{ type: 'spring', stiffness: 400, damping: 28, mass: 0.85 }}
+                        className="absolute inset-0 rounded-full liquid-nav-pill"
+                      />
+                    )}
+                    <span className="relative z-10">{f}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -319,13 +350,20 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                 return (
                   <motion.div
                     key={chat.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: Math.min(idx * 0.035, 0.3), duration: 0.22 }}
+                    initial={{ opacity: 0, y: 10, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    whileHover={{ x: 2 }}
+                    whileTap={{ scale: 0.98 }}
+                    transition={{
+                      type: 'spring',
+                      stiffness: 400,
+                      damping: 30,
+                      delay: Math.min(idx * 0.03, 0.25),
+                    }}
                     onClick={() => onSelectChat(chat.id)}
-                    className={`h-16 px-3 rounded-[18px] transition-all cursor-pointer flex items-center gap-3 select-none ${
+                    className={`h-16 px-3 rounded-[18px] transition-colors cursor-pointer flex items-center gap-3 select-none ${
                       isSelected
-                        ? 'bg-white/12 border border-white/24 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]'
+                        ? 'bg-white/13 border border-white/26 shadow-[inset_0_1px_0_rgba(255,255,255,0.34)]'
                         : 'bg-transparent border border-transparent hover:bg-white/8'
                     }`}
                   >

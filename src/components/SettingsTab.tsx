@@ -115,9 +115,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       <AnimatePresence>
         {notice && (
           <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
+            initial={{ opacity: 0, y: -12, scale: 0.94, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: -10, scale: 0.95, filter: 'blur(6px)' }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
             className="mx-4 sm:mx-6 mt-4 px-4 py-2.5 rounded-[16px] bg-[#0A84FF]/20 backdrop-blur-md border border-[#0A84FF]/35 text-[#F5F5F7] text-xs flex items-center justify-between shadow-lg z-20"
           >
             <span className="flex items-center gap-2">
@@ -139,7 +140,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       {/* Settings Cards */}
       <div className="flex-1 max-w-xl mx-auto w-full p-4 sm:p-6 space-y-5">
         {/* Section 1: Audio & Notifications */}
-        <section className="glass-panel divide-y divide-white/10 overflow-hidden">
+        <motion.section
+          initial={{ opacity: 0, y: 14, filter: 'blur(6px)' }}
+          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+          transition={{ type: 'spring', stiffness: 360, damping: 30, delay: 0.03 }}
+          className="glass-panel divide-y divide-white/10 overflow-hidden"
+        >
           <div className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-[#F5F5F7]/55">
             Preferences &amp; Privacy
           </div>
@@ -270,10 +276,15 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <span className="ios-toggle-thumb" />
             </button>
           </div>
-        </section>
+        </motion.section>
 
         {/* Section 2: Default Chat Wallpaper (Option 5) */}
-        <section className="glass-panel p-4 space-y-3">
+        <motion.section
+          initial={{ opacity: 0, y: 16, filter: 'blur(6px)' }}
+          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+          transition={{ type: 'spring', stiffness: 360, damping: 30, delay: 0.08 }}
+          className="glass-panel p-4 space-y-3"
+        >
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-[12px] bg-[#FF9F0A]/18 border border-[#FFD60A]/25 flex items-center justify-center shrink-0">
               <Palette className="w-4 h-4 text-[#FFD60A]" />
@@ -290,13 +301,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             {CHAT_WALLPAPERS.map((w) => {
               const active = prefs.defaultWallpaperId === w.id;
               return (
-                <button
+                <motion.button
                   key={w.id}
                   type="button"
+                  whileHover={{ scale: 1.03, y: -1 }}
+                  whileTap={{ scale: 0.94 }}
+                  transition={{ type: 'spring', stiffness: 450, damping: 24 }}
                   onClick={() =>
                     updatePref({ defaultWallpaperId: w.id }, `Default wallpaper set to ${w.label}.`)
                   }
-                  className={`relative h-12 rounded-[14px] px-3 flex items-center justify-between text-xs font-semibold border transition-all cursor-pointer overflow-hidden ${
+                  className={`relative h-12 rounded-[14px] px-3 flex items-center justify-between text-xs font-semibold border transition-colors cursor-pointer overflow-hidden ${
                     active
                       ? 'border-[#64D2FF] text-white shadow-[0_0_0_1px_rgba(100,210,255,0.4)]'
                       : 'border-white/14 text-[#F5F5F7]/80 hover:border-white/30'
@@ -307,14 +321,19 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 >
                   <span className="relative z-10 truncate drop-shadow">{w.label}</span>
                   {active && <Check className="relative z-10 w-3.5 h-3.5 text-[#64D2FF] shrink-0" />}
-                </button>
+                </motion.button>
               );
             })}
           </div>
-        </section>
+        </motion.section>
 
         {/* Section 3: Local Storage & Reset (Option 6) */}
-        <section className="glass-panel p-4 space-y-3">
+        <motion.section
+          initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }}
+          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+          transition={{ type: 'spring', stiffness: 360, damping: 30, delay: 0.13 }}
+          className="glass-panel p-4 space-y-3"
+        >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-[12px] bg-[#FF453A]/16 border border-[#FF453A]/25 flex items-center justify-center shrink-0">
@@ -339,33 +358,46 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             )}
           </div>
 
-          {confirmReset && (
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
-              <span className="text-xs text-[#F5F5F7]/75">
-                Reset local preferences? You will stay signed in.
-              </span>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setConfirmReset(false)}
-                  className="px-3 py-1.5 text-xs font-medium glass-btn-ghost cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetCache}
-                  className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#FF453A] hover:bg-[#FF5B52] text-white cursor-pointer"
-                >
-                  Confirm
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
+          <AnimatePresence>
+            {confirmReset && (
+              <motion.div
+                initial={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
+                transition={{ duration: 0.18 }}
+                className="flex items-center justify-between gap-2 pt-2 border-t border-white/10"
+              >
+                <span className="text-xs text-[#F5F5F7]/75">
+                  Reset local preferences? You will stay signed in.
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(false)}
+                    className="px-3 py-1.5 text-xs font-medium glass-btn-ghost cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetCache}
+                    className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#FF453A] hover:bg-[#FF5B52] text-white cursor-pointer"
+                  >
+                    Confirm
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.section>
 
         {/* Credits + Quick Log Out */}
-        <div className="p-4 glass-panel flex items-center justify-between gap-3">
+        <motion.div
+          initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }}
+          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+          transition={{ type: 'spring', stiffness: 360, damping: 30, delay: 0.17 }}
+          className="p-4 glass-panel flex items-center justify-between gap-3"
+        >
           <div className="min-w-0">
             <p className="text-[10px] font-semibold uppercase tracking-wider text-[#F5F5F7]/55">
               Credits
@@ -376,7 +408,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <p className="text-[11px] text-[#F5F5F7]/60">Creator of Kai Chat</p>
           </div>
           <CreatorBadge size="sm" />
-        </div>
+        </motion.div>
 
         <button
           type="button"
