@@ -479,6 +479,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   const [direction, setDirection] = useState(1);
   const [replyText, setReplyText] = useState('');
   const [showViewers, setShowViewers] = useState(false);
+  const [viewerFilter, setViewerFilter] = useState<'all' | 'likes'>('all');
   const [progress, setProgress] = useState(0);
   const [sendingReply, setSendingReply] = useState(false);
   const [fillMode, setFillMode] = useState(false);
@@ -512,6 +513,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
     setDirection(1);
     setProgress(0);
     setShowViewers(false);
+    setViewerFilter('all');
     setReplyText('');
     setMediaLoadError(false);
     setMediaLoaded(false);
@@ -654,6 +656,90 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
         ([emoji, users]) => emoji !== '❤️' && Array.isArray(users) && users.length > 0
       )
     : [];
+
+  // Build unified, sorted activity rows (liked viewers first, then newest view time)
+  const activityRows = useMemo(() => {
+    if (!story) return [];
+    const map = new Map<
+      string,
+      {
+        key: string;
+        username: string;
+        viewedAt?: string;
+        didLike: boolean;
+        emojis: string[];
+        profile?: UserProfile;
+      }
+    >();
+
+    const getProfile = (name: string) =>
+      registeredUsers.find((u) => u.username.toLowerCase() === name.toLowerCase());
+
+    for (const [rawName, ts] of viewerEntries) {
+      const k = rawName.toLowerCase();
+      const profile = getProfile(rawName);
+      map.set(k, {
+        key: k,
+        username: profile?.username || rawName,
+        viewedAt: String(ts),
+        didLike: serverLikes.includes(k),
+        emojis: [],
+        profile,
+      });
+    }
+
+    for (const liker of serverLikes) {
+      const k = liker.toLowerCase();
+      if (!map.has(k)) {
+        const profile = getProfile(liker);
+        map.set(k, {
+          key: k,
+          username: profile?.username || liker,
+          didLike: true,
+          emojis: [],
+          profile,
+        });
+      } else {
+        map.get(k)!.didLike = true;
+      }
+    }
+
+    for (const [emoji, users] of otherReactionEntries) {
+      if (!Array.isArray(users)) continue;
+      for (const reactor of users) {
+        const k = String(reactor).toLowerCase();
+        const existing = map.get(k);
+        if (existing) {
+          if (!existing.emojis.includes(emoji)) existing.emojis.push(emoji);
+        } else {
+          const profile = getProfile(String(reactor));
+          map.set(k, {
+            key: k,
+            username: profile?.username || String(reactor),
+            didLike: false,
+            emojis: [emoji],
+            profile,
+          });
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.didLike !== b.didLike) return a.didLike ? -1 : 1;
+      const ta = a.viewedAt ? new Date(a.viewedAt).getTime() : 0;
+      const tb = b.viewedAt ? new Date(b.viewedAt).getTime() : 0;
+      return tb - ta;
+    });
+  }, [story, viewerEntries, serverLikes, otherReactionEntries, registeredUsers]);
+
+  const likedRowsCount = useMemo(
+    () => activityRows.filter((r) => r.didLike).length,
+    [activityRows]
+  );
+
+  const visibleActivityRows = viewerFilter === 'likes'
+    ? activityRows.filter((r) => r.didLike)
+    : activityRows;
 
   const handleToggleLike = async (forceBurst = false) => {
     if (!story) return;
@@ -1012,86 +1098,41 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
             {/* Footer: Likes, Reactions, Reply, or Author Insights */}
             <div className="shrink-0 px-3 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-black/92 backdrop-blur-xl border-t border-white/12 space-y-2 z-30">
               {isOwn ? (
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.96 }}
-                      onClick={() => setShowViewers((v) => !v)}
-                      className="flex-1 min-h-[42px] py-2 px-4 rounded-full bg-white/12 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
-                    >
-                      <Eye className="w-4 h-4 text-[#64D2FF] shrink-0" />
-                      <span>
-                        {viewerEntries.length} view{viewerEntries.length === 1 ? '' : 's'}
-                      </span>
-                    </motion.button>
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.88 }}
-                      onClick={() => handleToggleLike()}
-                      className={`min-h-[42px] px-4 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
-                        likedByMe
-                          ? 'bg-[#FF375F]/22 border-[#FF375F]/50 text-[#FF6B8A]'
-                          : 'bg-white/12 hover:bg-white/20 border-white/15 text-white'
+                <div className="flex items-center gap-2">
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => setShowViewers((v) => !v)}
+                    aria-expanded={showViewers}
+                    className={`flex-1 min-h-[44px] py-2 px-4 rounded-full border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors ${
+                      showViewers
+                        ? 'bg-white/22 border-white/30 text-white'
+                        : 'bg-white/12 hover:bg-white/20 border-white/15 text-white'
+                    }`}
+                  >
+                    <Eye className="w-4 h-4 text-[#64D2FF] shrink-0" />
+                    <span className="tabular-nums">
+                      {viewerEntries.length} view{viewerEntries.length === 1 ? '' : 's'}
+                    </span>
+                  </motion.button>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.88 }}
+                    onClick={() => handleToggleLike()}
+                    className={`min-h-[44px] px-4 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
+                      likedByMe
+                        ? 'bg-[#FF375F]/22 border-[#FF375F]/50 text-[#FF6B8A]'
+                        : 'bg-white/12 hover:bg-white/20 border-white/15 text-white'
+                    }`}
+                    aria-label={likedByMe ? 'Unlike moment' : 'Like moment'}
+                  >
+                    <Heart
+                      className={`w-4 h-4 transition-transform shrink-0 ${
+                        likedByMe ? 'fill-[#FF375F] text-[#FF375F]' : ''
                       }`}
-                      aria-label={likedByMe ? 'Unlike moment' : 'Like moment'}
-                    >
-                      <Heart
-                        className={`w-4 h-4 transition-transform shrink-0 ${
-                          likedByMe ? 'fill-[#FF375F] text-[#FF375F]' : ''
-                        }`}
-                      />
-                      <span>{displayLikeCount}</span>
-                    </motion.button>
-                  </div>
-
-                  <AnimatePresence>
-                    {showViewers && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={{ duration: 0.2 }}
-                        className="overflow-hidden"
-                      >
-                        <div className="max-h-40 overflow-y-auto space-y-1.5 pt-1">
-                          {viewerEntries.length === 0 && serverLikes.length === 0 ? (
-                            <p className="text-center text-xs text-white/50 py-2">No views yet.</p>
-                          ) : (
-                            <>
-                              {serverLikes.length > 0 && (
-                                <p className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#FF6B8A]">
-                                  Liked by {serverLikes.join(', ')}
-                                </p>
-                              )}
-                              {viewerEntries.map(([username, ts]) => {
-                                const p = registeredUsers.find(
-                                  (u) => u.username.toLowerCase() === username.toLowerCase()
-                                );
-                                const didLike = serverLikes.includes(username.toLowerCase());
-                                return (
-                                  <div
-                                    key={username}
-                                    className="flex items-center justify-between px-2 py-1 text-xs text-white/90"
-                                  >
-                                    <span className="font-medium truncate flex items-center gap-1.5">
-                                      {p?.username || username}
-                                      {didLike && (
-                                        <Heart className="w-3 h-3 fill-[#FF375F] text-[#FF375F] shrink-0" />
-                                      )}
-                                    </span>
-                                    <span className="text-[11px] text-white/55">
-                                      {formatRelativeTime(String(ts))}
-                                    </span>
-                                  </div>
-                                );
-                              })}
-                            </>
-                          )}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                    />
+                    <span className="tabular-nums">{displayLikeCount}</span>
+                  </motion.button>
                 </div>
               ) : (
                 <>
@@ -1169,6 +1210,206 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                 </>
               )}
             </div>
+
+            {/* Slide-up Glass Bottom Sheet: Views, Likes & Reactions */}
+            <AnimatePresence>
+              {isOwn && showViewers && (
+                <>
+                  <motion.div
+                    key="viewers-scrim"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.2 }}
+                    onClick={() => setShowViewers(false)}
+                    className="absolute inset-0 z-40 bg-black/50 backdrop-blur-[3px]"
+                  />
+                  <motion.div
+                    key="viewers-sheet"
+                    role="dialog"
+                    aria-label="Moment activity"
+                    initial={{ y: '100%' }}
+                    animate={{ y: 0 }}
+                    exit={{ y: '100%' }}
+                    transition={{ type: 'spring', stiffness: 390, damping: 34, mass: 0.9 }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute inset-x-0 bottom-0 z-50 max-h-[66%] flex flex-col rounded-t-[26px] bg-[#14141F]/95 backdrop-blur-2xl border-t border-white/20 shadow-[0_-22px_60px_rgba(0,0,0,0.72)] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+                  >
+                    {/* Drag handle */}
+                    <button
+                      type="button"
+                      onClick={() => setShowViewers(false)}
+                      aria-label="Close activity sheet"
+                      className="w-full pt-2.5 pb-1.5 flex items-center justify-center cursor-pointer shrink-0 group"
+                    >
+                      <span className="w-10 h-1 rounded-full bg-white/25 group-hover:bg-white/40 transition-colors" />
+                    </button>
+
+                    {/* Sheet Header + Segmented Filter Tabs */}
+                    <div className="px-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
+                      <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.07]">
+                        <button
+                          type="button"
+                          onClick={() => setViewerFilter('all')}
+                          className={`relative px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+                            viewerFilter === 'all' ? 'text-white' : 'text-white/60 hover:text-white/85'
+                          }`}
+                        >
+                          {viewerFilter === 'all' && (
+                            <motion.span
+                              layoutId="moment-sheet-tab"
+                              transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                              className="absolute inset-0 rounded-lg bg-white/16 shadow-xs"
+                            />
+                          )}
+                          <Eye className="relative z-10 w-3.5 h-3.5 text-[#64D2FF]" />
+                          <span className="relative z-10">
+                            All <span className="tabular-nums text-white/75">{activityRows.length}</span>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewerFilter('likes')}
+                          className={`relative px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+                            viewerFilter === 'likes' ? 'text-white' : 'text-white/60 hover:text-white/85'
+                          }`}
+                        >
+                          {viewerFilter === 'likes' && (
+                            <motion.span
+                              layoutId="moment-sheet-tab"
+                              transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                              className="absolute inset-0 rounded-lg bg-[#FF375F]/24 shadow-xs"
+                            />
+                          )}
+                          <Heart className="relative z-10 w-3.5 h-3.5 text-[#FF375F] fill-[#FF375F]" />
+                          <span className="relative z-10">
+                            Liked <span className="tabular-nums text-white/75">{likedRowsCount}</span>
+                          </span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowViewers(false)}
+                        aria-label="Close viewers list"
+                        className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/16 text-white/80 hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* Subtle emoji reaction totals summary (unboxed text) */}
+                    {otherReactionEntries.length > 0 && viewerFilter === 'all' && (
+                      <div className="px-4 py-2 border-b border-white/[0.06] flex items-center gap-3 overflow-x-auto no-scrollbar text-xs text-white/75 shrink-0">
+                        {otherReactionEntries.map(([emoji, users], idx) => (
+                          <React.Fragment key={emoji}>
+                            {idx > 0 && <span className="text-white/25" aria-hidden="true">·</span>}
+                            <span className="flex items-center gap-1 whitespace-nowrap shrink-0">
+                              <span className="text-sm leading-none">{emoji}</span>
+                              <span className="tabular-nums font-medium">{(users as string[]).length}</span>
+                            </span>
+                          </React.Fragment>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Scrollable Activity List */}
+                    <div className="flex-1 min-h-0 overflow-y-auto px-2 py-2">
+                      {visibleActivityRows.length === 0 ? (
+                        <div className="py-10 px-6 flex flex-col items-center justify-center text-center gap-2.5">
+                          <div className="w-12 h-12 rounded-full bg-white/[0.06] flex items-center justify-center">
+                            {viewerFilter === 'likes' ? (
+                              <Heart className="w-5 h-5 text-[#FF6B8A]/80" />
+                            ) : (
+                              <Eye className="w-5 h-5 text-[#64D2FF]/80" />
+                            )}
+                          </div>
+                          <div className="space-y-0.5">
+                            <p className="text-sm font-semibold text-white/90">
+                              {viewerFilter === 'likes' ? 'No likes yet' : 'No views yet'}
+                            </p>
+                            <p className="text-xs text-white/50">
+                              {viewerFilter === 'likes'
+                                ? 'When someone likes your moment, they’ll show up here.'
+                                : 'People who view your moment will appear here.'}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-white/[0.06]">
+                          {visibleActivityRows.map((row, i) => (
+                            <motion.div
+                              key={row.key}
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.16, delay: Math.min(i * 0.03, 0.24) }}
+                              className="flex items-center gap-3 px-2.5 py-2.5 min-h-[56px] rounded-xl hover:bg-white/[0.05] transition-colors"
+                            >
+                              {/* Avatar with corner heart indicator */}
+                              <div className="relative shrink-0">
+                                <div
+                                  className="w-10 h-10 rounded-full flex items-center justify-center text-xs font-bold text-white overflow-hidden ring-1 ring-white/20"
+                                  style={{ backgroundColor: row.profile?.avatarColor || '#0A84FF' }}
+                                >
+                                  {row.profile?.avatarUrl ? (
+                                    <img
+                                      src={row.profile.avatarUrl}
+                                      alt={row.username}
+                                      referrerPolicy="no-referrer"
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    row.username.slice(0, 1).toUpperCase()
+                                  )}
+                                </div>
+                                {row.didLike && (
+                                  <span
+                                    aria-label="Liked"
+                                    className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#FF375F] ring-2 ring-[#14141F] flex items-center justify-center"
+                                  >
+                                    <Heart className="w-2.5 h-2.5 text-white fill-white" />
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Name + Unboxed Metadata */}
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[13.5px] font-semibold text-white truncate">
+                                  {row.username}
+                                </p>
+                                <div className="flex items-center gap-1.5 text-[11.5px] text-white/55 truncate">
+                                  <span>
+                                    {row.viewedAt
+                                      ? formatRelativeTime(row.viewedAt)
+                                      : row.didLike
+                                        ? 'Liked your moment'
+                                        : 'Reacted'}
+                                  </span>
+                                  {row.emojis.length > 0 && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="text-xs leading-none">{row.emojis.join(' ')}</span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Clean right-side affordance */}
+                              {row.didLike && (
+                                <Heart
+                                  className="w-4 h-4 text-[#FF375F] fill-[#FF375F] shrink-0"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </motion.div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
           </motion.div>
         </motion.div>
       )}
