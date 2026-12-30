@@ -414,7 +414,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                 username: conversation.participantName,
                 avatarColor: conversation.avatarColor || '#0A84FF',
                 avatarUrl: conversation.avatarUrl,
-                classBadge: 'Class 10',
+                classBadge: 'Member',
                 status: isOnline ? 'Online' : 'Offline',
                 joinedAt: new Date().toISOString(),
               };
@@ -454,13 +454,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
               <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-[#F5F5F7] truncate">
                 {conversation.participantName}
               </h2>
-              {recipientIsCreator ? (
-                <CreatorBadge size="sm" />
-              ) : (
-                <span className="text-[10px] uppercase font-semibold tracking-wider px-2 py-0.5 rounded-full bg-white/10 text-[#64D2FF] border border-white/15 shrink-0">
-                  N10
-                </span>
-              )}
+              {recipientIsCreator && <CreatorBadge size="sm" />}
             </div>
             <div className="flex items-center gap-1.5 text-[11px] text-[#F5F5F7]/65">
               <span
@@ -468,7 +462,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                   isOnline ? 'online-glow' : 'bg-white/35'
                 }`}
               />
-              <span>{isOnline ? 'Active in Class 10' : 'Offline'}</span>
+              <span>{isOnline ? 'Online' : 'Offline'}</span>
             </div>
           </div>
         </div>

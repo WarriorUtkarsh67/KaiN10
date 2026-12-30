@@ -201,8 +201,6 @@ export const UserProfileCardModal: React.FC<UserProfileCardModalProps> = ({
               {isCreator(targetUser.username) && <CreatorBadge size="sm" />}
             </div>
             <div className="flex items-center gap-2 mt-1">
-              <span className="text-xs text-[#64D2FF] font-medium">{targetUser.classBadge || 'Class 10'}</span>
-              <span className="text-[#F5F5F7]/35">•</span>
               <span className="text-xs text-[#F5F5F7]/65">{targetIsOnline ? 'Online' : 'Offline'}</span>
             </div>
           </div>
@@ -213,7 +211,7 @@ export const UserProfileCardModal: React.FC<UserProfileCardModalProps> = ({
               About Me / Bio
             </p>
             <p className="text-[13px] text-[#F5F5F7]/85 leading-relaxed">
-              {targetUser.bio || 'Class 10 active student. Focused on STEM and collaborative learning.'}
+              {targetUser.bio || "Hey there! I'm on kai-chat."}
             </p>
           </div>
 

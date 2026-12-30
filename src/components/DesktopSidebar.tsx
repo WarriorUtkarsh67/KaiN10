@@ -1,8 +1,8 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Users, MessageSquare, User, LogOut } from 'lucide-react';
+import { MessageSquare, User, LogOut } from 'lucide-react';
 import { AppTab, UserProfile, isCreator } from '../types';
-import { N10Logo } from './N10Logo';
+import { KaiChatLogo } from './KaiChatLogo';
 import { CreatorBadge } from './CreatorBadge';
 import { useLiquidGlassSurface } from './LiquidBackground';
 
@@ -33,21 +33,17 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
 
   const navItems: { id: AppTab; label: string; icon: React.ReactNode; badge?: React.ReactNode }[] = [
     {
-      id: 'public',
-      label: 'Class 10',
-      icon: <Users className="w-4 h-4" />,
-      badge: <span className="w-2 h-2 rounded-full online-glow" />,
-    },
-    {
       id: 'chats',
-      label: 'Direct Chats',
+      label: 'Chats',
       icon: <MessageSquare className="w-4 h-4" />,
       badge:
         unreadCountTotal > 0 ? (
           <span className="px-2 py-0.5 rounded-full bg-[#0A84FF] text-white text-[10px] font-semibold shadow-[0_2px_10px_rgba(10,132,255,0.45)]">
             {unreadCountTotal}
           </span>
-        ) : undefined,
+        ) : (
+          <span className="w-2 h-2 rounded-full online-glow" />
+        ),
     },
     {
       id: 'me',
@@ -64,12 +60,12 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
       {/* Top: Branding + Nav */}
       <div className="relative z-10 p-5 space-y-6">
         <div className="flex items-center gap-3">
-          <N10Logo size="sm" withGlow={true} />
+          <KaiChatLogo size="sm" withGlow={true} />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="text-[17px] font-bold tracking-[-0.02em] text-[#F5F5F7]">Kai-N10</span>
+              <span className="text-[17px] font-bold tracking-[-0.02em] text-[#F5F5F7]">kai-chat</span>
             </div>
-            <p className="text-[11px] text-[#F5F5F7]/65 font-normal">Private Class Network</p>
+            <p className="text-[11px] text-[#F5F5F7]/65 font-normal">Direct Messaging</p>
           </div>
         </div>
 
@@ -145,7 +141,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
               </span>
               {userIsCreator && <CreatorBadge size="sm" />}
             </div>
-            <div className="text-[11px] text-[#F5F5F7]/65 truncate">{currentUser.classBadge}</div>
+            <div className="text-[11px] text-[#30D158]/90 truncate">Online</div>
           </div>
         </div>
 

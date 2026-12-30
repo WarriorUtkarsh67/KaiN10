@@ -209,7 +209,7 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                 <MessageSquare className="w-8 h-8 text-[#F5F5F7]/35 mx-auto" />
                 <p className="font-semibold text-[#F5F5F7]/80">No active direct messages yet.</p>
                 <p className="text-[11px] leading-relaxed max-w-xs mx-auto">
-                  Start a conversation with a classmate from Find.
+                  Start a conversation with a friend from Find.
                 </p>
                 <div className="pt-2 flex justify-center">
                   <button
@@ -314,7 +314,7 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                 type="text"
                 value={friendSearchQuery}
                 onChange={(e) => setFriendSearchQuery(e.target.value)}
-                placeholder="Find classmates by username..."
+                placeholder="Find people by username..."
                 className="w-full pl-9 pr-4 py-2 text-xs rounded-full glass-field placeholder:text-[#F5F5F7]/45"
               />
             </div>
@@ -324,7 +324,7 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
             {searchResults.length === 0 ? (
               <div className="py-12 text-center text-xs text-[#F5F5F7]/55 space-y-2">
                 <Users className="w-8 h-8 text-[#F5F5F7]/35 mx-auto" />
-                <p>No students found matching "{friendSearchQuery}".</p>
+                <p>No users found matching "{friendSearchQuery}".</p>
               </div>
             ) : (
               searchResults.map((user, idx) => {

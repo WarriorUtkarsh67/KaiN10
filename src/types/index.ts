@@ -1,4 +1,4 @@
-export type AppTab = 'public' | 'chats' | 'me';
+export type AppTab = 'chats' | 'me';
 
 export interface UserProfile {
   id: string;
@@ -6,7 +6,7 @@ export interface UserProfile {
   username: string;
   avatarColor: string;
   avatarUrl?: string; // Profile picture URL or base64 data
-  classBadge: string;
+  classBadge?: string;
   status: 'Online' | 'Offline' | 'Away' | 'In Class';
   isOnline?: boolean;
   lastSeen?: string;
@@ -56,7 +56,7 @@ export interface ChatMessage {
   senderName: string;
   senderAvatarColor: string;
   senderAvatarUrl?: string;
-  targetId: string; // 'class-10' or dm chatId
+  targetId: string; // direct chat ID
   createdAt: string; // ISO string
   type?: MediaMessageType;
   fileId?: string;

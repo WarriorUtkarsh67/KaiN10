@@ -15,7 +15,7 @@ import {
   Eye,
   EyeOff,
 } from 'lucide-react';
-import { N10Logo } from './N10Logo';
+import { KaiChatLogo } from './KaiChatLogo';
 import {
   authenticateWithUsernameAndPassword,
   getRecoveryOptions,
@@ -177,7 +177,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
       if (!res.securityQuestion && !res.hasRecoveryCode) {
         setError(
-          'No recovery question or code is set on this account. Ask the Class 10 admin for help, or set one in Profile after signing in.'
+          'No recovery question or code is set on this account. Ask the admin for help, or set one in Profile after signing in.'
         );
         return;
       }
@@ -277,7 +277,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             onClick={() => onLoginSuccess(pendingUser)}
             className="w-full py-3.5 px-6 text-sm font-semibold glass-btn-primary cursor-pointer flex items-center justify-center gap-2"
           >
-            <span>I saved it, Enter N10</span>
+            <span>I saved it, Open kai-chat</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </motion.div>
@@ -293,20 +293,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
         transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
         className="relative z-10 w-full max-w-[400px] p-5 sm:p-7 glass-panel liquid-shimmer-ring flex flex-col items-center text-center space-y-5 sm:space-y-6"
       >
-        {/* Top Text: "KAI presents" */}
-        <div className="space-y-1">
-          <span className="text-[11px] uppercase tracking-[0.26em] font-semibold text-[#64D2FF]">
-            KAI presents
-          </span>
-        </div>
-
-        {/* Centered N10 Logo + Tagline */}
+        {/* Centered kai-chat Logo + Tagline */}
         <div className="flex flex-col items-center">
           <div className="transition-transform hover:scale-105 duration-300">
-            <N10Logo size="xl" withGlow={true} />
+            <KaiChatLogo size="xl" withGlow={true} />
           </div>
-          <p className="mt-3.5 text-[14px] font-medium text-[#F5F5F7]/70 tracking-tight">
-            No randoms. Just N10s.
+          <h1 className="mt-3.5 text-[22px] font-bold tracking-[-0.03em] text-[#F5F5F7]">
+            kai-chat
+          </h1>
+          <p className="mt-1 text-[14px] font-medium text-[#F5F5F7]/65 tracking-tight">
+            Simple, private messaging.
           </p>
         </div>
 
@@ -426,7 +422,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                         setForgotProof(e.target.value);
                         if (error) setError('');
                       }}
-                      placeholder="N10-XXXX-XXXX"
+                      placeholder="KAI-XXXX-XXXX"
                       className="w-full px-4 py-2.5 text-sm font-mono uppercase rounded-full glass-field placeholder:text-[#F5F5F7]/45"
                     />
                   </div>
@@ -533,7 +529,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                 }`}
               >
                 <LogIn className="w-3.5 h-3.5" />
-                <span>Enter N10</span>
+                <span>Sign In</span>
               </button>
               <button
                 type="button"
@@ -548,7 +544,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                 }`}
               >
                 <UserPlus className="w-3.5 h-3.5" />
-                <span>New Student</span>
+                <span>Create Account</span>
               </button>
             </div>
 
@@ -646,7 +642,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                       onClick={handleQuickRegister}
                       className="text-xs text-[#64D2FF] hover:underline font-semibold block cursor-pointer"
                     >
-                      Create new N10 account as "{username.trim()}"
+                      Create new kai-chat account as "{username.trim()}"
                     </button>
                   )}
                 </div>
@@ -661,7 +657,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
                   <>
-                    <span>{isRegisterMode ? 'Create Account & Enter' : 'Enter N10'}</span>
+                    <span>{isRegisterMode ? 'Create Account' : 'Sign In'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}

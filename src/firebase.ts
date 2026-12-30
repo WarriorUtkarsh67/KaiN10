@@ -136,7 +136,7 @@ export async function fetchUserProfileById(
         username: data.username || snap.id,
         avatarColor: data.avatarColor || '#4A7DFF',
         avatarUrl: data.avatarUrl || undefined,
-        classBadge: data.classBadge || 'Class 10',
+        classBadge: data.classBadge || 'Member',
         status: 'Online',
         isOnline: true,
         lastSeen: data.lastSeen || new Date().toISOString(),
@@ -186,14 +186,14 @@ export const SECURITY_QUESTIONS: string[] = [
 ];
 
 /**
- * Generates a cryptographically random one-time recovery code (e.g., N10-A7K2-M9P4)
+ * Generates a cryptographically random one-time recovery code (e.g., KAI-A7K2-M9P4)
  */
 export function generateRecoveryCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
   const chars = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
-  return `N10-${chars.slice(0, 4)}-${chars.slice(4, 8)}`;
+  return `KAI-${chars.slice(0, 4)}-${chars.slice(4, 8)}`;
 }
 
 /**
@@ -280,11 +280,11 @@ export async function authenticateWithUsernameAndPassword(
         username: data.username || trimmedUser,
         avatarColor: data.avatarColor || '#4A7DFF',
         avatarUrl: data.avatarUrl || undefined,
-        classBadge: data.classBadge || 'Class 10',
+        classBadge: data.classBadge || 'Member',
         status: 'Online',
         isOnline: true,
         lastSeen: new Date().toISOString(),
-        bio: data.bio || 'Class 10 verified student.',
+        bio: data.bio || "Hey there! I'm on kai-chat.",
         friends: data.friends || [],
         blockedUsers: data.blockedUsers || [],
         joinedAt: data.createdAt || new Date().toISOString(),
@@ -330,11 +330,11 @@ export async function authenticateWithUsernameAndPassword(
         usernameLower,
         passwordHash,
         avatarColor: randomColor,
-        classBadge: 'Class 10',
+        classBadge: 'Member',
         status: 'Online',
         isOnline: true,
         lastSeen: nowIso,
-        bio: 'Class 10 verified student.',
+        bio: "Hey there! I'm on kai-chat.",
         friends: [],
         createdAt: nowIso,
         recoveryCodeHash,
@@ -351,11 +351,11 @@ export async function authenticateWithUsernameAndPassword(
         uid: authUid,
         username: trimmedUser,
         avatarColor: randomColor,
-        classBadge: 'Class 10',
+        classBadge: 'Member',
         status: 'Online',
         isOnline: true,
         lastSeen: nowIso,
-        bio: 'Class 10 verified student.',
+        bio: "Hey there! I'm on kai-chat.",
         friends: [],
         joinedAt: newUserData.createdAt,
       };
@@ -444,7 +444,7 @@ export function subscribeToAuthState(
             username: data.username || resolved.id,
             avatarColor: data.avatarColor || '#4A7DFF',
             avatarUrl: data.avatarUrl || undefined,
-            classBadge: data.classBadge || 'Class 10',
+            classBadge: data.classBadge || 'Member',
             status: 'Online',
             isOnline: true,
             lastSeen: new Date().toISOString(),
@@ -643,7 +643,7 @@ export function subscribeToRegisteredUsers(
             username: data.username || d.id,
             avatarColor: data.avatarColor || '#4A7DFF',
             avatarUrl: data.avatarUrl || undefined,
-            classBadge: data.classBadge || 'Class 10',
+            classBadge: data.classBadge || 'Member',
             status: (data.status as 'Online' | 'Offline' | 'Away' | 'In Class') || 'Online',
             isOnline: data.isOnline === true,
             lastSeen: data.lastSeen || data.createdAt || null,
@@ -852,7 +852,7 @@ export function subscribeToUserChats(
           const currentLower = currentUserId.toLowerCase();
           if (pIds.map((p) => String(p).toLowerCase()).includes(currentLower)) {
             const otherIndex = pIds.findIndex((id) => String(id).toLowerCase() !== currentLower);
-            const otherName = (otherIndex >= 0 && data.participantNames && data.participantNames[otherIndex]) || 'Classmate';
+            const otherName = (otherIndex >= 0 && data.participantNames && data.participantNames[otherIndex]) || 'Friend';
             const otherId = (otherIndex >= 0 && data.participantIds && data.participantIds[otherIndex]) || '';
             const otherColor = (otherIndex >= 0 && data.participantColors && data.participantColors[otherIndex]) || '#4A7DFF';
             const otherAvatarUrl = (otherIndex >= 0 && data.participantAvatarUrls && data.participantAvatarUrls[otherIndex]) || undefined;
@@ -910,7 +910,7 @@ export async function sendFriendRequest(
   // Check if target user exists in Firestore (supports renamed users / spaces)
   const targetResolved = await resolveUserDoc(toUsername);
   if (!targetResolved) {
-    return { success: false, message: 'User not found in Class 10 registry.' };
+    return { success: false, message: 'User not found.' };
   }
 
   // Check if already friends
@@ -1021,7 +1021,7 @@ export async function changeUserDisplayName(
     // Ensure no other user already owns this name
     const existingById = await getDoc(doc(db, 'users', newLower));
     if (existingById.exists() && existingById.id !== normalizedId) {
-      return { success: false, error: 'That name is already taken by another student.' };
+      return { success: false, error: 'That name is already taken.' };
     }
 
     const existingByAlias = await getDocs(
@@ -1029,7 +1029,7 @@ export async function changeUserDisplayName(
     );
     const conflict = existingByAlias.docs.find((d) => d.id !== normalizedId);
     if (conflict) {
-      return { success: false, error: 'That name is already taken by another student.' };
+      return { success: false, error: 'That name is already taken.' };
     }
 
     const updates: Record<string, string> = {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Users, MessageSquare, User } from 'lucide-react';
+import { MessageSquare, User } from 'lucide-react';
 import { AppTab } from '../types';
 
 interface MobileBottomNavProps {
@@ -16,22 +16,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 }) => {
   const tabs: { id: AppTab; label: string; icon: React.ReactNode }[] = [
     {
-      id: 'public',
-      label: 'Public',
-      icon: (
-        <div className="relative">
-          <Users className="w-5 h-5" />
-          <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full online-glow" />
-        </div>
-      ),
-    },
-    {
       id: 'chats',
       label: 'Chats',
       icon: (
         <div className="relative">
           <MessageSquare className="w-5 h-5" />
-          {unreadCountTotal > 0 && (
+          {unreadCountTotal > 0 ? (
             <motion.span
               initial={{ scale: 0 }}
               animate={{ scale: 1 }}
@@ -40,13 +30,15 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             >
               {unreadCountTotal}
             </motion.span>
+          ) : (
+            <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full online-glow" />
           )}
         </div>
       ),
     },
     {
       id: 'me',
-      label: 'Me',
+      label: 'Profile',
       icon: <User className="w-5 h-5" />,
     },
   ];

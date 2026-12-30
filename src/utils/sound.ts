@@ -6,7 +6,11 @@ class SoundService {
   constructor() {
     // Load saved sound preference
     try {
-      const saved = typeof window !== 'undefined' ? window.localStorage.getItem('kai_n10_sound') : null;
+      const saved =
+        typeof window !== 'undefined'
+          ? window.localStorage.getItem('kai_chat_sound') ??
+            window.localStorage.getItem('kai_n10_sound')
+          : null;
       if (saved === 'false') this.enabled = false;
       else if (saved === 'true') this.enabled = true;
     } catch {
@@ -27,7 +31,7 @@ class SoundService {
     this.enabled = enabled;
     try {
       if (typeof window !== 'undefined') {
-        window.localStorage.setItem('kai_n10_sound', String(enabled));
+        window.localStorage.setItem('kai_chat_sound', String(enabled));
       }
     } catch {
       // Ignore restricted storage errors

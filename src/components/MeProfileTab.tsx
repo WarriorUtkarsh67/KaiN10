@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   LogOut,
-  Shield,
   Volume2,
   VolumeX,
   Check,
@@ -42,7 +41,7 @@ interface MeProfileTabProps {
 
 const PRESET_AVATARS = [
   {
-    name: 'Cyber Student',
+    name: 'Cosmic Glow',
     url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=256&h=256&fit=crop&crop=faces',
   },
   {
@@ -70,7 +69,7 @@ const PRESET_AVATARS = [
     url: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=256&h=256&fit=crop&crop=faces',
   },
   {
-    name: 'Class 10 Pioneer',
+    name: 'Classic Studio',
     url: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=256&h=256&fit=crop&crop=faces',
   },
 ];
@@ -84,10 +83,9 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
 }) => {
   const [soundEnabled, setSoundEnabled] = useState(sound.isEnabled());
   const [isEditingBio, setIsEditingBio] = useState(false);
-  const [bioInput, setBioInput] = useState(currentUser.bio || 'Class 10 active student. Focused on STEM.');
+  const [bioInput, setBioInput] = useState(currentUser.bio || "Hey there! I'm on kai-chat.");
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [usernameInput, setUsernameInput] = useState(currentUser.username);
-  const [classBadgeInput, setClassBadgeInput] = useState(currentUser.classBadge || 'Class 10');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [isEditingPassword, setIsEditingPassword] = useState(false);
@@ -116,7 +114,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
 
   useEffect(() => {
     if (!isEditingBio && currentUser.bio !== undefined) {
-      setBioInput(currentUser.bio || 'Class 10 active student. Focused on STEM.');
+      setBioInput(currentUser.bio || "Hey there! I'm on kai-chat.");
     }
   }, [currentUser.bio, isEditingBio]);
 
@@ -163,11 +161,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
     setProfileError(null);
 
     try {
-      const result = await changeUserDisplayName(
-        currentUser.id,
-        trimmedName,
-        classBadgeInput.trim() || 'Class 10'
-      );
+      const result = await changeUserDisplayName(currentUser.id, trimmedName);
       if (!result.success) {
         setProfileError(result.error || 'Could not update name.');
         return;
@@ -175,11 +169,10 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
 
       onUpdateUser({
         username: result.username || trimmedName,
-        classBadge: result.classBadge || classBadgeInput.trim() || 'Class 10',
       });
       setIsEditingProfile(false);
       sound.playSend();
-      showToast('Name and profile updated successfully!');
+      showToast('Display name updated successfully!');
     } catch (err: any) {
       setProfileError(err?.message || 'Failed to update profile.');
     } finally {
@@ -287,6 +280,8 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
     try {
       await deleteUserAccountFromFirestore(currentUser.id, currentUser.username);
       try {
+        localStorage.removeItem('kai_chat_user');
+        localStorage.removeItem('kai_chat_session_id');
         localStorage.removeItem('kai_n10_user');
         localStorage.removeItem('kai_n10_session_id');
         localStorage.removeItem(`kai_sent_reqs_${currentUser.username}`);
@@ -403,7 +398,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
               type="button"
               onClick={onOpenDrawer}
               className="w-9 h-9 -ml-1 rounded-full glass-btn-ghost flex items-center justify-center md:hidden cursor-pointer shrink-0"
-              aria-label="Open Class 10 menu"
+              aria-label="Open menu"
             >
               <Menu className="w-[18px] h-[18px]" />
             </button>
@@ -412,7 +407,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
             <h2 className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.02em] text-[#F5F5F7] truncate">
               Profile
             </h2>
-            <p className="text-[11px] text-[#F5F5F7]/65 truncate">Class 10 Credential</p>
+            <p className="text-[11px] text-[#F5F5F7]/65 truncate">Account &amp; Preferences</p>
           </div>
         </div>
 
@@ -439,10 +434,6 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
               <span className="ios-toggle-thumb" />
             </button>
           </div>
-
-          <span className="hidden sm:inline-flex text-[11px] font-semibold px-3 py-1 rounded-full bg-white/10 text-[#64D2FF] border border-white/16 font-mono">
-            N10-{currentUser.id.slice(0, 6)}
-          </span>
         </div>
       </header>
 
@@ -547,18 +538,10 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
               {isCreator(currentUser.username) && <CreatorBadge size="md" />}
             </div>
 
-            {/* Class 10 Badge Pill */}
-            <div className="mt-2.5 flex items-center justify-center">
-              <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/10 border border-white/18 text-xs font-semibold text-[#64D2FF]">
-                <Shield className="w-3.5 h-3.5" />
-                <span>{currentUser.classBadge}</span>
-              </div>
-            </div>
-
             {/* Bio section */}
             <div className="w-full mt-6 pt-5 border-t border-white/12 text-left">
               <div className="flex items-center justify-between text-xs text-[#F5F5F7]/65 mb-2">
-                <span className="font-semibold uppercase tracking-wider text-[10px]">Student Status</span>
+                <span className="font-semibold uppercase tracking-wider text-[10px]">About Me</span>
                 {!isEditingBio ? (
                   <button
                     onClick={() => setIsEditingBio(true)}
@@ -597,13 +580,12 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
             {/* Change Name / Profile Details section */}
             <div className="w-full mt-5 pt-5 border-t border-white/12 text-left">
               <div className="flex items-center justify-between text-xs text-[#F5F5F7]/65 mb-2">
-                <span className="font-semibold uppercase tracking-wider text-[10px]">Name &amp; Profile Details</span>
+                <span className="font-semibold uppercase tracking-wider text-[10px]">Display Name</span>
                 {!isEditingProfile ? (
                   <button
                     type="button"
                     onClick={() => {
                       setUsernameInput(currentUser.username);
-                      setClassBadgeInput(currentUser.classBadge || 'Class 10');
                       setProfileError(null);
                       setIsEditingProfile(true);
                     }}
@@ -657,16 +639,6 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
                       className="w-full px-3.5 py-2.5 rounded-full glass-field text-xs placeholder:text-[#F5F5F7]/45"
                     />
                   </div>
-                  <div>
-                    <label className="text-[10px] text-[#F5F5F7]/60 block mb-1">Class Badge</label>
-                    <input
-                      type="text"
-                      maxLength={20}
-                      value={classBadgeInput}
-                      onChange={(e) => setClassBadgeInput(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-full glass-field text-xs placeholder:text-[#F5F5F7]/45"
-                    />
-                  </div>
                   {profileError && (
                     <div className="p-2.5 rounded-[14px] bg-[#FF453A]/15 border border-[#FF453A]/35 text-[#FFD2CF] text-xs">
                       {profileError}
@@ -676,7 +648,6 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
               ) : (
                 <div className="text-xs text-[#F5F5F7]/75 space-y-1">
                   <p>Name: <strong className="text-[#F5F5F7]">{currentUser.username}</strong></p>
-                  <p>Badge: <strong className="text-[#64D2FF]">{currentUser.classBadge}</strong></p>
                 </div>
               )}
             </div>
@@ -904,7 +875,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
               Utkarsh Singh (warrior)
             </p>
             <p className="text-[11px] text-[#F5F5F7]/60">
-              Creator of Kai-N10
+              Creator of kai-chat
             </p>
           </div>
           <CreatorBadge size="sm" />
@@ -966,7 +937,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
               </div>
 
               <p className="text-xs text-[#F5F5F7]/70">
-                Select an official Class 10 avatar identity or upload your own photo:
+                Choose a preset avatar or upload your own photo:
               </p>
 
               <div className="grid grid-cols-4 gap-3 py-2">
