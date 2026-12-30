@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { MessageSquare, User, LogOut } from 'lucide-react';
+import { MessageSquare, User, LogOut, LayoutGrid, CircleDashed } from 'lucide-react';
 import { AppTab, UserProfile, isCreator } from '../types';
 import { KaiChatLogo } from './KaiChatLogo';
 import { CreatorBadge } from './CreatorBadge';
@@ -11,6 +11,7 @@ interface DesktopSidebarProps {
   onSelectTab: (tab: AppTab) => void;
   currentUser: UserProfile;
   unreadCountTotal: number;
+  unseenStoriesCount?: number;
   onLogout: () => void;
 }
 
@@ -19,6 +20,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   onSelectTab,
   currentUser,
   unreadCountTotal,
+  unseenStoriesCount = 0,
   onLogout,
 }) => {
   const glassEvents = useLiquidGlassSurface();
@@ -44,6 +46,22 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
         ) : (
           <span className="w-2 h-2 rounded-full online-glow" />
         ),
+    },
+    {
+      id: 'feed',
+      label: 'Feed & Reels',
+      icon: <LayoutGrid className="w-4 h-4" />,
+    },
+    {
+      id: 'stories',
+      label: 'Stories',
+      icon: <CircleDashed className="w-4 h-4" />,
+      badge:
+        unseenStoriesCount > 0 ? (
+          <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-[#FF375F] to-[#BF5AF2] text-white text-[10px] font-semibold">
+            {unseenStoriesCount}
+          </span>
+        ) : undefined,
     },
     {
       id: 'me',

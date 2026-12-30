@@ -1,0 +1,26 @@
+{
+  "name": "kai-chat",
+  "short_name": "kai-chat",
+  "description": "Private messaging, media sharing, and real-time chats with friends.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090C14",
+  "theme_color": "#090C14",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

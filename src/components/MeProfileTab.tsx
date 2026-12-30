@@ -19,8 +19,13 @@ import {
   KeyRound,
   Copy,
   Menu,
+  Grid3X3,
+  Bookmark,
+  Film,
+  Heart,
 } from 'lucide-react';
-import { UserProfile, isCreator } from '../types';
+import { UserProfile, FeedPost, isCreator } from '../types';
+import { getChatMediaUrl } from '../lib/appwrite';
 import { sound } from '../utils/sound';
 import { CreatorBadge } from './CreatorBadge';
 import {
@@ -33,6 +38,8 @@ import {
 
 interface MeProfileTabProps {
   currentUser: UserProfile;
+  posts?: FeedPost[];
+  onOpenFeed?: () => void;
   onUpdateUser: (updated: Partial<UserProfile>) => void;
   onLogout: () => void;
   onAccountDeleted?: () => void;
@@ -76,11 +83,14 @@ const PRESET_AVATARS = [
 
 export const MeProfileTab: React.FC<MeProfileTabProps> = ({
   currentUser,
+  posts = [],
+  onOpenFeed,
   onUpdateUser,
   onLogout,
   onAccountDeleted,
   onOpenDrawer,
 }) => {
+  const [profileGridTab, setProfileGridTab] = useState<'posts' | 'saved'>('posts');
   const [soundEnabled, setSoundEnabled] = useState(sound.isEnabled());
   const [isEditingBio, setIsEditingBio] = useState(false);
   const [bioInput, setBioInput] = useState(currentUser.bio || "Hey there! I'm on kai-chat.");
@@ -863,6 +873,126 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Instagram-style Stats & Posts / Saved Grid */}
+          {(() => {
+            const myKey = currentUser.username.trim().toLowerCase();
+            const myPosts = posts.filter((p) => p.authorId.toLowerCase() === currentUser.id.toLowerCase() || p.authorName.toLowerCase() === myKey);
+            const savedPosts = posts.filter((p) => (p.savedBy || []).map((u) => u.toLowerCase()).includes(myKey));
+            const displayed = profileGridTab === 'posts' ? myPosts : savedPosts;
+            return (
+              <div className="glass-panel overflow-hidden">
+                <div className="grid grid-cols-3 divide-x divide-white/10 py-3.5 text-center border-b border-white/10">
+                  <div>
+                    <p className="text-[16px] font-bold text-[#F5F5F7]">{myPosts.length}</p>
+                    <p className="text-[10px] uppercase tracking-wider text-[#F5F5F7]/55">Posts</p>
+                  </div>
+                  <div>
+                    <p className="text-[16px] font-bold text-[#F5F5F7]">{savedPosts.length}</p>
+                    <p className="text-[10px] uppercase tracking-wider text-[#F5F5F7]/55">Saved</p>
+                  </div>
+                  <div>
+                    <p className="text-[16px] font-bold text-[#F5F5F7]">{(currentUser.friends || []).length}</p>
+                    <p className="text-[10px] uppercase tracking-wider text-[#F5F5F7]/55">Friends</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 border-b border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setProfileGridTab('posts')}
+                    className={`py-2.5 flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer border-b-2 ${
+                      profileGridTab === 'posts'
+                        ? 'text-white border-[#64D2FF] bg-white/5'
+                        : 'text-[#F5F5F7]/55 border-transparent hover:text-white'
+                    }`}
+                  >
+                    <Grid3X3 className="w-3.5 h-3.5" />
+                    <span>Posts</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProfileGridTab('saved')}
+                    className={`py-2.5 flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer border-b-2 ${
+                      profileGridTab === 'saved'
+                        ? 'text-white border-[#64D2FF] bg-white/5'
+                        : 'text-[#F5F5F7]/55 border-transparent hover:text-white'
+                    }`}
+                  >
+                    <Bookmark className="w-3.5 h-3.5" />
+                    <span>Saved</span>
+                  </button>
+                </div>
+
+                {displayed.length === 0 ? (
+                  <div className="py-8 px-4 text-center space-y-2">
+                    <p className="text-xs text-[#F5F5F7]/65">
+                      {profileGridTab === 'posts'
+                        ? 'No posts shared yet.'
+                        : 'No saved posts yet.'}
+                    </p>
+                    {onOpenFeed && (
+                      <button
+                        type="button"
+                        onClick={onOpenFeed}
+                        className="px-4 py-1.5 text-[11px] font-semibold glass-btn-secondary cursor-pointer"
+                      >
+                        Go to Feed &amp; Reels
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-1 p-1.5">
+                    {displayed.map((post) => {
+                      const mediaUrl = post.fileId ? getChatMediaUrl(post.fileId) : '';
+                      const likeCount = (post.likes || []).length;
+                      return (
+                        <button
+                          key={post.id}
+                          type="button"
+                          onClick={onOpenFeed}
+                          className="relative aspect-square rounded-[10px] overflow-hidden bg-white/5 group cursor-pointer text-left"
+                        >
+                          {post.type === 'image' && mediaUrl ? (
+                            <img
+                              src={mediaUrl}
+                              alt={post.caption || 'Post'}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              loading="lazy"
+                            />
+                          ) : post.type === 'video' && mediaUrl ? (
+                            <>
+                              <video
+                                src={mediaUrl}
+                                className="w-full h-full object-cover"
+                                muted
+                                playsInline
+                                preload="metadata"
+                              />
+                              <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-black/60 flex items-center justify-center">
+                                <Film className="w-3 h-3 text-white" />
+                              </span>
+                            </>
+                          ) : (
+                            <div
+                              className="w-full h-full p-2 flex items-center justify-center text-center text-[10px] font-medium text-white leading-snug"
+                              style={{ background: post.textBg || 'linear-gradient(135deg, #0A84FF, #5E5CE6)' }}
+                            >
+                              <span className="line-clamp-4">{post.caption}</span>
+                            </div>
+                          )}
+                          <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1 text-white text-[11px] font-semibold">
+                            <Heart className="w-3.5 h-3.5 fill-white" />
+                            <span>{likeCount}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Credits Card */}

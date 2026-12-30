@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
-import { AppTab, UserProfile, ChatMessage, ChatAttachment, DirectConversation, FriendRequest, isUserTrulyOnline } from './types';
+import { AppTab, UserProfile, ChatMessage, ChatAttachment, DirectConversation, FriendRequest, StoryItem, FeedPost, isUserTrulyOnline } from './types';
 import { LoginScreen } from './components/LoginScreen';
 import { ChatsTab } from './components/ChatsTab';
 import { DirectChatRoom } from './components/DirectChatRoom';
 import { MeProfileTab } from './components/MeProfileTab';
+import { FeedTab } from './components/FeedTab';
+import { StoriesTab, groupStoriesByAuthor } from './components/StoriesView';
 import { DesktopSidebar } from './components/DesktopSidebar';
 import { DesktopMiddleList } from './components/DesktopMiddleList';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -19,8 +21,11 @@ import {
   subscribeToAuthState,
   subscribeToIncomingFriendRequests,
   subscribeToOutgoingFriendRequests,
+  subscribeToActiveStories,
+  subscribeToPosts,
   updateUserProfileInFirestore,
   createOrGetDirectChatDoc,
+  createGroupChatDoc,
   logoutUser,
   sendHeartbeat,
   setUserPresence,
@@ -127,9 +132,11 @@ export default function App() {
   // 4. Friend Requests State
   const [incomingFriendRequests, setIncomingFriendRequests] = useState<FriendRequest[]>([]);
 
-  // 5. Real Direct Chat Messages from Firestore
+  // 5. Real Direct Chat Messages, Stories & Feed Posts from Firestore
   const [directConversations, setDirectConversations] = useState<DirectConversation[]>([]);
   const [dmMessageMap, setDmMessageMap] = useState<Record<string, ChatMessage[]>>({});
+  const [stories, setStories] = useState<StoryItem[]>([]);
+  const [posts, setPosts] = useState<FeedPost[]>([]);
   const [sentFriendRequests, setSentFriendRequests] = useState<string[]>(() => {
     try {
       const savedUser = loadSavedUser();
@@ -316,6 +323,17 @@ export default function App() {
     };
   }, [currentUser?.id, subscribedDmChatId]);
 
+  // Real-time Firestore subscriptions for active Stories (24h) and Feed Posts / Reels
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const unsubStories = subscribeToActiveStories((liveStories) => setStories(liveStories));
+    const unsubPosts = subscribeToPosts((livePosts) => setPosts(livePosts));
+    return () => {
+      unsubStories();
+      unsubPosts();
+    };
+  }, [currentUser?.id]);
+
   // Login handler
   const handleLoginSuccess = (user: UserProfile) => {
     setCurrentUser(user);
@@ -371,6 +389,8 @@ export default function App() {
     setActiveChatId(null);
     setDirectConversations([]);
     setDmMessageMap({});
+    setStories([]);
+    setPosts([]);
     setIncomingFriendRequests([]);
     setSentFriendRequests([]);
     setSelectedProfileUser(null);
@@ -581,7 +601,79 @@ export default function App() {
     setCurrentTab('chats');
   };
 
+  // Create a new WhatsApp-style group chat
+  const handleCreateGroup = async (name: string, color: string, members: UserProfile[]) => {
+    if (!currentUser) return;
+    const groupId = await createGroupChatDoc(currentUser, members, name, color);
+    setActiveChatId(groupId);
+    setCurrentTab('chats');
+    sound.playSend();
+  };
+
+  // Forward a message into another direct or group chat
+  const handleForwardMessage = (targetChatId: string, msg: ChatMessage) => {
+    const attachment: ChatAttachment = {
+      forwarded: true,
+      ...(msg.type ? { type: msg.type } : {}),
+      ...(msg.fileId ? { fileId: msg.fileId } : {}),
+      ...(msg.fileName ? { fileName: msg.fileName } : {}),
+      ...(msg.fileSize !== undefined ? { fileSize: msg.fileSize } : {}),
+      ...(msg.mimeType ? { mimeType: msg.mimeType } : {}),
+      ...(msg.duration !== undefined ? { duration: msg.duration } : {}),
+      ...(msg.sticker ? { sticker: msg.sticker } : {}),
+      ...(msg.sharedPostId ? { sharedPostId: msg.sharedPostId } : {}),
+      ...(msg.sharedPostCaption ? { sharedPostCaption: msg.sharedPostCaption } : {}),
+      ...(msg.sharedPostAuthor ? { sharedPostAuthor: msg.sharedPostAuthor } : {}),
+      ...(msg.sharedPostFileId ? { sharedPostFileId: msg.sharedPostFileId } : {}),
+      ...(msg.sharedPostType ? { sharedPostType: msg.sharedPostType } : {}),
+    };
+    handleSendDirectMessage(targetChatId, msg.text || '', attachment);
+  };
+
+  // Share an Instagram Feed post/reel directly into a chat
+  const handleSharePostToChat = (post: FeedPost, targetChatId: string) => {
+    const attachment: ChatAttachment = {
+      sharedPostId: post.id,
+      sharedPostCaption: post.caption || '',
+      sharedPostAuthor: post.authorName,
+      ...(post.fileId ? { sharedPostFileId: post.fileId } : {}),
+      ...(post.type ? { sharedPostType: post.type } : {}),
+    };
+    handleSendDirectMessage(targetChatId, '', attachment);
+    setActiveChatId(targetChatId);
+    setCurrentTab('chats');
+  };
+
+  // Reply to a story directly in DMs with quoted story preview
+  const handleReplyToStory = async (story: StoryItem, text: string) => {
+    if (!currentUser || !text.trim()) return;
+    const targetUser: UserProfile = registeredUsers.find(
+      (u) =>
+        u.id.toLowerCase() === story.authorId.toLowerCase() ||
+        u.username.toLowerCase() === story.authorName.toLowerCase()
+    ) || {
+      id: story.authorId,
+      username: story.authorName,
+      avatarColor: story.authorAvatarColor || '#0A84FF',
+      avatarUrl: story.authorAvatarUrl,
+      classBadge: 'Member',
+      status: 'Offline',
+      joinedAt: new Date().toISOString(),
+    };
+    if (targetUser.id.toLowerCase() === currentUser.id.toLowerCase()) return;
+    const chatId = await createOrGetDirectChatDoc(currentUser, targetUser);
+    handleSendDirectMessage(chatId, text.trim(), {
+      storyReplyId: story.id,
+      storyReplyCaption: story.caption || (story.type === 'video' ? 'Video story' : 'Photo story'),
+    });
+    setActiveChatId(chatId);
+    setCurrentTab('chats');
+  };
+
   const unreadCountTotal = directConversations.reduce((sum, c) => sum + c.unreadCount, 0);
+  const unseenStoriesCount = groupStoriesByAuthor(stories, currentUser?.username || '').filter(
+    (g) => g.authorName.toLowerCase() !== (currentUser?.username || '').toLowerCase() && g.hasUnseen
+  ).length;
 
   // Brief glass loading state while rehydrating an existing saved session ID
   if (!currentUser && isHydratingSession) {
@@ -639,29 +731,35 @@ export default function App() {
                 onSelectTab={setCurrentTab}
                 currentUser={currentUser}
                 unreadCountTotal={unreadCountTotal + incomingFriendRequests.length}
+                unseenStoriesCount={unseenStoriesCount}
                 onLogout={handleLogout}
               />
             </div>
 
-            {/* Middle Column: Real Chats List & Directory (hidden on tablet Profile tab for extra space) */}
-            <div className={`${currentTab === 'me' ? 'hidden lg:flex' : 'flex'} h-full shrink-0`}>
-              <DesktopMiddleList
-                conversations={directConversations}
-                registeredUsers={registeredUsers}
-                currentUser={currentUser}
-                activeChatId={activeChatId}
-                incomingRequests={incomingFriendRequests}
-                onSelectChat={(id) => {
-                  setActiveChatId(id);
-                }}
-                onStartChatWithUser={handleStartChatWithUser}
-                sentRequests={sentFriendRequests}
-                onAddFriend={handleAddFriendOptimistic}
-                onInspectUser={handleOpenProfileCard}
-              />
-            </div>
+            {/* Middle Column: Real Chats List & Directory (only on Chats tab for spacious Feed/Stories/Profile) */}
+            {currentTab === 'chats' && (
+              <div className="flex h-full shrink-0">
+                <DesktopMiddleList
+                  conversations={directConversations}
+                  registeredUsers={registeredUsers}
+                  currentUser={currentUser}
+                  activeChatId={activeChatId}
+                  incomingRequests={incomingFriendRequests}
+                  stories={stories}
+                  onSelectChat={(id) => {
+                    setActiveChatId(id);
+                  }}
+                  onStartChatWithUser={handleStartChatWithUser}
+                  onCreateGroup={handleCreateGroup}
+                  onReplyToStory={handleReplyToStory}
+                  sentRequests={sentFriendRequests}
+                  onAddFriend={handleAddFriendOptimistic}
+                  onInspectUser={handleOpenProfileCard}
+                />
+              </div>
+            )}
 
-            {/* Right Column: Main Glass Chat / Profile Panel */}
+            {/* Right Column: Main Glass Chat / Feed / Stories / Profile Panel */}
             <div className="flex-1 min-w-0 h-full glass-panel overflow-hidden flex flex-col">
               <AnimatePresence mode="wait">
                 <motion.div
@@ -676,12 +774,15 @@ export default function App() {
                     activeConversation ? (
                       <DirectChatRoom
                         conversation={activeConversation}
+                        allConversations={directConversations}
                         currentUser={currentUser}
                         messages={dmMessageMap[activeConversation.id] || []}
                         onSendMessage={(text, attachment) => handleSendDirectMessage(activeConversation.id, text, attachment)}
+                        onForwardMessage={handleForwardMessage}
                         onDeleteMessage={(msgId) => handleDeleteDirectMessage(activeConversation.id, msgId)}
                         onToggleReaction={(msgId, emoji) => handleToggleDirectReaction(activeConversation.id, msgId, emoji)}
                         onMarkRead={(ids) => handleMarkDirectRead(activeConversation.id, ids)}
+                        onJumpToPost={() => setCurrentTab('feed')}
                         registeredUsers={registeredUsers}
                         onInspectUser={handleOpenProfileCard}
                         isParticipantOnline={isUserTrulyOnline(
@@ -703,9 +804,32 @@ export default function App() {
                     )
                   )}
 
+                  {currentTab === 'feed' && (
+                    <FeedTab
+                      posts={posts}
+                      stories={stories}
+                      conversations={directConversations}
+                      currentUser={currentUser}
+                      registeredUsers={registeredUsers}
+                      onSharePostToChat={handleSharePostToChat}
+                      onReplyToStory={handleReplyToStory}
+                    />
+                  )}
+
+                  {currentTab === 'stories' && (
+                    <StoriesTab
+                      stories={stories}
+                      currentUser={currentUser}
+                      registeredUsers={registeredUsers}
+                      onReplyToStory={handleReplyToStory}
+                    />
+                  )}
+
                   {currentTab === 'me' && (
                     <MeProfileTab
                       currentUser={currentUser}
+                      posts={posts}
+                      onOpenFeed={() => setCurrentTab('feed')}
                       onUpdateUser={handleUpdateUser}
                       onLogout={handleLogout}
                       onAccountDeleted={handleAccountDeleted}
@@ -723,6 +847,7 @@ export default function App() {
               setCurrentTab(tab);
             }}
             unreadCountTotal={unreadCountTotal + incomingFriendRequests.length}
+            unseenStoriesCount={unseenStoriesCount}
           />
         </div>
 
@@ -743,13 +868,16 @@ export default function App() {
                   activeChatId && activeConversation ? (
                     <DirectChatRoom
                       conversation={activeConversation}
+                      allConversations={directConversations}
                       currentUser={currentUser}
                       messages={dmMessageMap[activeConversation.id] || []}
                       onSendMessage={(text, attachment) => handleSendDirectMessage(activeConversation.id, text, attachment)}
+                      onForwardMessage={handleForwardMessage}
                       onDeleteMessage={(msgId) => handleDeleteDirectMessage(activeConversation.id, msgId)}
                       onToggleReaction={(msgId, emoji) => handleToggleDirectReaction(activeConversation.id, msgId, emoji)}
                       onMarkRead={(ids) => handleMarkDirectRead(activeConversation.id, ids)}
                       onBack={() => setActiveChatId(null)}
+                      onJumpToPost={() => setCurrentTab('feed')}
                       registeredUsers={registeredUsers}
                       onInspectUser={handleOpenProfileCard}
                       isParticipantOnline={isUserTrulyOnline(
@@ -768,10 +896,13 @@ export default function App() {
                       currentUser={currentUser}
                       activeChatId={activeChatId}
                       incomingRequests={incomingFriendRequests}
+                      stories={stories}
                       onSelectChat={(id) => {
                         setActiveChatId(id);
                       }}
                       onStartChatWithUser={handleStartChatWithUser}
+                      onCreateGroup={handleCreateGroup}
+                      onReplyToStory={handleReplyToStory}
                       sentRequests={sentFriendRequests}
                       onAddFriend={handleAddFriendOptimistic}
                       onInspectUser={handleOpenProfileCard}
@@ -779,9 +910,32 @@ export default function App() {
                   )
                 )}
 
+                {currentTab === 'feed' && (
+                  <FeedTab
+                    posts={posts}
+                    stories={stories}
+                    conversations={directConversations}
+                    currentUser={currentUser}
+                    registeredUsers={registeredUsers}
+                    onSharePostToChat={handleSharePostToChat}
+                    onReplyToStory={handleReplyToStory}
+                  />
+                )}
+
+                {currentTab === 'stories' && (
+                  <StoriesTab
+                    stories={stories}
+                    currentUser={currentUser}
+                    registeredUsers={registeredUsers}
+                    onReplyToStory={handleReplyToStory}
+                  />
+                )}
+
                 {currentTab === 'me' && (
                   <MeProfileTab
                     currentUser={currentUser}
+                    posts={posts}
+                    onOpenFeed={() => setCurrentTab('feed')}
                     onUpdateUser={handleUpdateUser}
                     onLogout={handleLogout}
                     onAccountDeleted={handleAccountDeleted}
@@ -802,6 +956,7 @@ export default function App() {
                 }
               }}
               unreadCountTotal={unreadCountTotal + incomingFriendRequests.length}
+              unseenStoriesCount={unseenStoriesCount}
             />
           )}
         </div>

@@ -14,9 +14,9 @@ export const storage = new Storage(client);
 export { ID };
 
 /**
- * Classifies a selected File into 'image', 'video', or 'file'.
+ * Classifies a selected File into 'image', 'video', 'audio', or 'file'.
  * @param {File} file
- * @returns {'image' | 'video' | 'file'}
+ * @returns {'image' | 'video' | 'audio' | 'file'}
  */
 export function detectMediaType(file) {
   const mime = (file?.type || '').toLowerCase();
@@ -27,6 +27,9 @@ export function detectMediaType(file) {
   }
   if (mime.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv|mkv)$/.test(name)) {
     return 'video';
+  }
+  if (mime.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|opus|flac)$/.test(name)) {
+    return 'audio';
   }
   return 'file';
 }

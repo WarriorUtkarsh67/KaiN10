@@ -28,10 +28,20 @@ import {
   deleteDoc,
   getDocs,
   writeBatch,
+  increment,
+  deleteField,
 } from 'firebase/firestore';
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
-import { ChatMessage, UserProfile, DirectConversation, FriendRequest } from './types';
+import {
+  ChatMessage,
+  UserProfile,
+  DirectConversation,
+  FriendRequest,
+  StoryItem,
+  FeedPost,
+  PostComment,
+} from './types';
 
 // Initialize Firebase App
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
@@ -724,12 +734,32 @@ export async function publishDirectMessage(
     fileName: message.fileName,
     fileSize: message.fileSize,
     mimeType: message.mimeType,
+    duration: message.duration,
+    replyToId: message.replyToId,
+    replyToSender: message.replyToSender,
+    replyToText: message.replyToText ? message.replyToText.slice(0, 500) : undefined,
+    forwarded: message.forwarded,
+    expiresAt: message.expiresAt,
+    callKind: message.callKind,
+    sharedPostId: message.sharedPostId,
+    sharedPostCaption: message.sharedPostCaption ? message.sharedPostCaption.slice(0, 500) : undefined,
+    sharedPostAuthor: message.sharedPostAuthor,
+    sharedPostFileId: message.sharedPostFileId,
+    sharedPostType: message.sharedPostType,
+    storyReplyId: message.storyReplyId,
+    storyReplyCaption: message.storyReplyCaption ? message.storyReplyCaption.slice(0, 500) : undefined,
   }));
 
   let previewText = message.text;
   if (!previewText) {
     if (message.sticker) {
       previewText = `${message.sticker} Sticker`;
+    } else if (message.type === 'audio' || message.attachmentType === 'audio') {
+      previewText = '🎤 Voice note';
+    } else if (message.type === 'call') {
+      previewText = message.callKind === 'video' ? '📹 Video call' : '📞 Voice call';
+    } else if (message.sharedPostId) {
+      previewText = `Shared a post by ${message.sharedPostAuthor || 'friend'}`;
     } else if (message.type === 'video' || message.attachmentType === 'video') {
       previewText = 'Sent a video';
     } else if (message.type === 'file' || message.attachmentType === 'file') {
@@ -744,7 +774,7 @@ export async function publishDirectMessage(
   await setDoc(
     chatDocRef,
     cleanForFirestore({
-      lastMessageText: previewText || 'Message',
+      lastMessageText: (previewText || 'Message').slice(0, 500),
       lastMessageTime: new Date().toISOString(),
     }),
     { merge: true }
@@ -754,7 +784,7 @@ export async function publishDirectMessage(
 }
 
 /**
- * Delete a message from a direct chat and refresh parent chat preview if needed
+ * Delete a message from a direct/group chat and refresh parent chat preview if needed
  */
 export async function deleteDirectMessage(
   chatId: string,
@@ -783,6 +813,12 @@ export async function deleteDirectMessage(
       if (!previewText) {
         if (latest.sticker) {
           previewText = `${latest.sticker} Sticker`;
+        } else if (latest.type === 'audio' || latest.attachmentType === 'audio') {
+          previewText = '🎤 Voice note';
+        } else if (latest.type === 'call') {
+          previewText = latest.callKind === 'video' ? '📹 Video call' : '📞 Voice call';
+        } else if (latest.sharedPostId) {
+          previewText = 'Shared a post';
         } else if (latest.type === 'video' || latest.attachmentType === 'video') {
           previewText = 'Sent a video';
         } else if (latest.type === 'file' || latest.attachmentType === 'file') {
@@ -792,7 +828,7 @@ export async function deleteDirectMessage(
         }
       }
       await updateDoc(chatDocRef, {
-        lastMessageText: previewText || 'Message',
+        lastMessageText: (previewText || 'Message').slice(0, 500),
         lastMessageTime: latest.createdAt || new Date().toISOString(),
       });
     }
@@ -848,14 +884,25 @@ export function subscribeToUserChats(
         const rawChats: { sortMs: number; chat: DirectConversation }[] = [];
         snapshot.docs.forEach((d) => {
           const data = d.data();
+          const isGroup = data.isGroup === true;
           const pIds: string[] = Array.isArray(data.participantIds) ? data.participantIds : [];
+          const pNames: string[] = Array.isArray(data.participantNames) ? data.participantNames : [];
+          const pColors: string[] = Array.isArray(data.participantColors) ? data.participantColors : [];
           const currentLower = currentUserId.toLowerCase();
           if (pIds.map((p) => String(p).toLowerCase()).includes(currentLower)) {
             const otherIndex = pIds.findIndex((id) => String(id).toLowerCase() !== currentLower);
-            const otherName = (otherIndex >= 0 && data.participantNames && data.participantNames[otherIndex]) || 'Friend';
-            const otherId = (otherIndex >= 0 && data.participantIds && data.participantIds[otherIndex]) || '';
-            const otherColor = (otherIndex >= 0 && data.participantColors && data.participantColors[otherIndex]) || '#4A7DFF';
-            const otherAvatarUrl = (otherIndex >= 0 && data.participantAvatarUrls && data.participantAvatarUrls[otherIndex]) || undefined;
+            const otherName = isGroup
+              ? data.groupName || 'Group Chat'
+              : (otherIndex >= 0 && pNames[otherIndex]) || 'Friend';
+            const otherId = isGroup
+              ? d.id
+              : (otherIndex >= 0 && pIds[otherIndex]) || '';
+            const otherColor = isGroup
+              ? data.groupColor || '#5E5CE6'
+              : (otherIndex >= 0 && pColors[otherIndex]) || '#4A7DFF';
+            const otherAvatarUrl = isGroup
+              ? undefined
+              : (otherIndex >= 0 && data.participantAvatarUrls && data.participantAvatarUrls[otherIndex]) || undefined;
 
             const rawTime = data.lastMessageTime ? new Date(data.lastMessageTime) : null;
             const isValidTime = rawTime && !isNaN(rawTime.getTime());
@@ -869,11 +916,24 @@ export function subscribeToUserChats(
                 avatarColor: otherColor,
                 avatarUrl: otherAvatarUrl,
                 status: 'Online',
-                lastMessageText: data.lastMessageText || 'Direct line established.',
+                lastMessageText: data.lastMessageText || (isGroup ? 'Group created.' : 'Direct line established.'),
                 lastMessageTime: isValidTime
                   ? rawTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                   : 'Just now',
+                lastMessageSortMs: isValidTime ? rawTime.getTime() : 0,
                 unreadCount: 0,
+                isGroup,
+                groupName: data.groupName || undefined,
+                groupColor: data.groupColor || undefined,
+                groupAdminId: data.groupAdminId || undefined,
+                participantIds: pIds,
+                participantNames: pNames,
+                participantColors: pColors,
+                typingBy: data.typingBy && typeof data.typingBy === 'object' ? data.typingBy : undefined,
+                pinnedMessageId: data.pinnedMessageId || null,
+                pinnedMessageText: data.pinnedMessageText || null,
+                pinnedMessageSender: data.pinnedMessageSender || null,
+                disappearingHours: typeof data.disappearingHours === 'number' ? data.disappearingHours : 0,
               },
             });
           }
@@ -1675,4 +1735,477 @@ export async function deleteAllTrialAccountsAndChats(): Promise<void> {
   }
 }
 
+// =====================================================================
+// WHATSAPP & INSTAGRAM EXTENSIONS
+// Group Chats, Message Edit/Star/Pin/Forward, Typing, Disappearing,
+// 24h Stories/Status, Feed Posts, Reels, Likes, Saves, Comments
+// =====================================================================
 
+/**
+ * Edit an existing message's text content
+ */
+export async function editDirectMessage(
+  chatId: string,
+  messageId: string,
+  newText: string
+): Promise<void> {
+  if (!chatId || !messageId || messageId.startsWith('msg-dm-')) return;
+  const trimmed = newText.trim().slice(0, 2000);
+  if (!trimmed) return;
+  await updateDoc(doc(db, 'chats', chatId, 'messages', messageId), {
+    text: trimmed,
+    edited: true,
+    editedAt: new Date().toISOString(),
+  });
+}
+
+/**
+ * Star or unstar a message for the current user
+ */
+export async function toggleStarDirectMessage(
+  chatId: string,
+  messageId: string,
+  username: string,
+  currentlyStarred: boolean
+): Promise<void> {
+  if (!chatId || !messageId || messageId.startsWith('msg-dm-')) return;
+  const key = username.trim().toLowerCase();
+  if (!key) return;
+  await updateDoc(doc(db, 'chats', chatId, 'messages', messageId), {
+    starredBy: currentlyStarred ? arrayRemove(key) : arrayUnion(key),
+  });
+}
+
+/**
+ * Pin or unpin a message at the top of a chat
+ */
+export async function setChatPinnedMessage(
+  chatId: string,
+  message: { id: string; text: string; senderName: string } | null
+): Promise<void> {
+  if (!chatId) return;
+  const ref = doc(db, 'chats', chatId);
+  if (!message) {
+    await updateDoc(ref, {
+      pinnedMessageId: null,
+      pinnedMessageText: null,
+      pinnedMessageSender: null,
+    });
+  } else {
+    await updateDoc(ref, {
+      pinnedMessageId: message.id,
+      pinnedMessageText: (message.text || 'Attachment').slice(0, 500),
+      pinnedMessageSender: message.senderName.slice(0, 64),
+    });
+  }
+}
+
+/**
+ * Toggle disappearing messages (0 = off, 24 = 24 hours)
+ */
+export async function setChatDisappearingMode(
+  chatId: string,
+  hours: number
+): Promise<void> {
+  if (!chatId) return;
+  await updateDoc(doc(db, 'chats', chatId), {
+    disappearingHours: Math.max(0, Math.min(168, hours)),
+  });
+}
+
+/**
+ * Update live typing indicator for a user inside a chat
+ */
+export async function setChatTypingStatus(
+  chatId: string,
+  username: string,
+  isTyping: boolean
+): Promise<void> {
+  if (!chatId || !username) return;
+  const key = toSafeDocId(username);
+  try {
+    const ref = doc(db, 'chats', chatId);
+    if (isTyping) {
+      await updateDoc(ref, {
+        [`typingBy.${key}`]: new Date().toISOString(),
+      });
+    } else {
+      await updateDoc(ref, {
+        [`typingBy.${key}`]: deleteField(),
+      });
+    }
+  } catch {
+    // Non-fatal presence signal
+  }
+}
+
+/**
+ * Create a new WhatsApp-style Group Chat
+ */
+export async function createGroupChatDoc(
+  creator: UserProfile,
+  members: UserProfile[],
+  groupName: string,
+  groupColor = '#5E5CE6'
+): Promise<string> {
+  const uniqueMap = new Map<string, UserProfile>();
+  uniqueMap.set(toSafeDocId(creator.id || creator.username), creator);
+  for (const m of members) {
+    uniqueMap.set(toSafeDocId(m.id || m.username), m);
+  }
+  const all = Array.from(uniqueMap.values()).slice(0, 50);
+  if (all.length < 2) {
+    throw new Error('Select at least 1 other member to create a group.');
+  }
+
+  const chatId = `grp-${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  const nowIso = new Date().toISOString();
+  const safeName = groupName.trim().slice(0, 64) || 'New Group';
+
+  await setDoc(doc(db, 'chats', chatId), cleanForFirestore({
+    id: chatId,
+    isGroup: true,
+    groupName: safeName,
+    groupColor,
+    groupAdminId: toSafeDocId(creator.id || creator.username),
+    participantIds: all.map((u) => toSafeDocId(u.id || u.username)),
+    participantNames: all.map((u) => u.username),
+    participantColors: all.map((u) => u.avatarColor || '#0A84FF'),
+    participantAvatarUrls: all.map((u) => u.avatarUrl || null),
+    createdAt: nowIso,
+    lastMessageText: `${creator.username} created "${safeName}"`,
+    lastMessageTime: nowIso,
+    disappearingHours: 0,
+  }));
+
+  return chatId;
+}
+
+/**
+ * Rename or recolor a group chat
+ */
+export async function updateGroupChatDetails(
+  chatId: string,
+  groupName: string,
+  groupColor?: string
+): Promise<void> {
+  if (!chatId) return;
+  const payload: Record<string, string> = {
+    groupName: groupName.trim().slice(0, 64),
+  };
+  if (groupColor) payload.groupColor = groupColor;
+  await updateDoc(doc(db, 'chats', chatId), payload);
+}
+
+/**
+ * Add a member to an existing group chat
+ */
+export async function addGroupMember(chatId: string, member: UserProfile): Promise<void> {
+  const ref = doc(db, 'chats', chatId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const data = snap.data();
+  const pIds: string[] = Array.isArray(data.participantIds) ? [...data.participantIds] : [];
+  const pNames: string[] = Array.isArray(data.participantNames) ? [...data.participantNames] : [];
+  const pColors: string[] = Array.isArray(data.participantColors) ? [...data.participantColors] : [];
+  const pUrls: (string | null)[] = Array.isArray(data.participantAvatarUrls) ? [...data.participantAvatarUrls] : [];
+
+  const memberId = toSafeDocId(member.id || member.username);
+  if (pIds.map((p) => p.toLowerCase()).includes(memberId.toLowerCase())) return;
+  if (pIds.length >= 50) return;
+
+  pIds.push(memberId);
+  pNames.push(member.username);
+  pColors.push(member.avatarColor || '#0A84FF');
+  pUrls.push(member.avatarUrl || null);
+
+  await updateDoc(ref, {
+    participantIds: pIds,
+    participantNames: pNames,
+    participantColors: pColors,
+    participantAvatarUrls: pUrls,
+  });
+}
+
+/**
+ * Remove a member (or leave) from a group chat
+ */
+export async function removeGroupMember(chatId: string, memberId: string): Promise<void> {
+  const ref = doc(db, 'chats', chatId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const data = snap.data();
+  const pIds: string[] = Array.isArray(data.participantIds) ? [...data.participantIds] : [];
+  const pNames: string[] = Array.isArray(data.participantNames) ? [...data.participantNames] : [];
+  const pColors: string[] = Array.isArray(data.participantColors) ? [...data.participantColors] : [];
+  const pUrls: (string | null)[] = Array.isArray(data.participantAvatarUrls) ? [...data.participantAvatarUrls] : [];
+
+  const idx = pIds.findIndex((id) => id.toLowerCase() === memberId.toLowerCase());
+  if (idx < 0) return;
+
+  pIds.splice(idx, 1);
+  if (idx < pNames.length) pNames.splice(idx, 1);
+  if (idx < pColors.length) pColors.splice(idx, 1);
+  if (idx < pUrls.length) pUrls.splice(idx, 1);
+
+  await updateDoc(ref, {
+    participantIds: pIds,
+    participantNames: pNames,
+    participantColors: pColors,
+    participantAvatarUrls: pUrls,
+  });
+}
+
+// ---------- STORIES / WHATSAPP STATUS ----------
+
+export function subscribeToActiveStories(
+  onUpdate: (stories: StoryItem[]) => void
+): () => void {
+  try {
+    const q = query(collection(db, 'stories'), orderBy('createdAt', 'desc'), limit(80));
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const nowMs = Date.now();
+        const items: StoryItem[] = [];
+        snapshot.docs.forEach((d) => {
+          const data = d.data();
+          const expMs = data.expiresAt ? new Date(data.expiresAt).getTime() : 0;
+          if (expMs > nowMs) {
+            items.push({
+              id: d.id,
+              ...(data as Omit<StoryItem, 'id'>),
+            });
+          }
+        });
+        onUpdate(items);
+      },
+      (err) => {
+        console.warn('Stories listener notice:', err);
+      }
+    );
+  } catch (err) {
+    console.warn('Failed to attach stories listener:', err);
+    return () => {};
+  }
+}
+
+export async function publishStory(
+  user: UserProfile,
+  payload: {
+    type: 'image' | 'video' | 'text';
+    fileId?: string;
+    mimeType?: string;
+    caption?: string;
+    textBg?: string;
+  }
+): Promise<string> {
+  const now = new Date();
+  const expires = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const docRef = await addDoc(
+    collection(db, 'stories'),
+    cleanForFirestore({
+      authorId: user.id,
+      authorName: user.username.slice(0, 32),
+      authorAvatarColor: user.avatarColor || '#0A84FF',
+      authorAvatarUrl: user.avatarUrl,
+      type: payload.type,
+      fileId: payload.fileId,
+      mimeType: payload.mimeType,
+      caption: payload.caption ? payload.caption.trim().slice(0, 500) : undefined,
+      textBg: payload.textBg,
+      createdAt: now.toISOString(),
+      expiresAt: expires.toISOString(),
+      viewers: {},
+      reactions: {},
+    })
+  );
+  return docRef.id;
+}
+
+export async function markStoryViewed(storyId: string, username: string): Promise<void> {
+  if (!storyId || !username) return;
+  const userKey = username.trim().toLowerCase();
+  try {
+    await updateDoc(doc(db, 'stories', storyId), {
+      [`viewers.${userKey}`]: new Date().toISOString(),
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function toggleStoryReaction(
+  storyId: string,
+  emoji: string,
+  username: string
+): Promise<void> {
+  if (!storyId || !emoji || !username) return;
+  await toggleMessageReactionAtRef(doc(db, 'stories', storyId), emoji, username);
+}
+
+export async function deleteStory(storyId: string): Promise<void> {
+  if (!storyId) return;
+  await deleteDoc(doc(db, 'stories', storyId));
+}
+
+// ---------- INSTAGRAM FEED & REELS ----------
+
+export function subscribeToPosts(
+  onUpdate: (posts: FeedPost[]) => void
+): () => void {
+  try {
+    const q = query(collection(db, 'posts'), orderBy('createdAt', 'desc'), limit(80));
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const list: FeedPost[] = snapshot.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<FeedPost, 'id'>),
+        }));
+        onUpdate(list);
+      },
+      (err) => {
+        console.warn('Posts listener notice:', err);
+      }
+    );
+  } catch (err) {
+    console.warn('Failed to attach posts listener:', err);
+    return () => {};
+  }
+}
+
+export async function publishPost(
+  user: UserProfile,
+  payload: {
+    type: 'image' | 'video' | 'text';
+    fileId?: string;
+    fileName?: string;
+    mimeType?: string;
+    caption?: string;
+    location?: string;
+    textBg?: string;
+  }
+): Promise<string> {
+  const docRef = await addDoc(
+    collection(db, 'posts'),
+    cleanForFirestore({
+      authorId: user.id,
+      authorName: user.username.slice(0, 32),
+      authorAvatarColor: user.avatarColor || '#0A84FF',
+      authorAvatarUrl: user.avatarUrl,
+      type: payload.type,
+      fileId: payload.fileId,
+      fileName: payload.fileName,
+      mimeType: payload.mimeType,
+      caption: payload.caption ? payload.caption.trim().slice(0, 2000) : '',
+      location: payload.location ? payload.location.trim().slice(0, 80) : undefined,
+      textBg: payload.textBg,
+      createdAt: new Date().toISOString(),
+      likes: [],
+      savedBy: [],
+      commentsCount: 0,
+    })
+  );
+  return docRef.id;
+}
+
+export async function togglePostLike(
+  postId: string,
+  username: string,
+  currentlyLiked: boolean
+): Promise<void> {
+  if (!postId || !username) return;
+  const key = username.trim().toLowerCase();
+  await updateDoc(doc(db, 'posts', postId), {
+    likes: currentlyLiked ? arrayRemove(key) : arrayUnion(key),
+  });
+}
+
+export async function togglePostSave(
+  postId: string,
+  username: string,
+  currentlySaved: boolean
+): Promise<void> {
+  if (!postId || !username) return;
+  const key = username.trim().toLowerCase();
+  await updateDoc(doc(db, 'posts', postId), {
+    savedBy: currentlySaved ? arrayRemove(key) : arrayUnion(key),
+  });
+}
+
+export async function deletePost(postId: string): Promise<void> {
+  if (!postId) return;
+  await deleteDoc(doc(db, 'posts', postId));
+}
+
+export function subscribeToPostComments(
+  postId: string,
+  onUpdate: (comments: PostComment[]) => void
+): () => void {
+  if (!postId) return () => {};
+  try {
+    const q = query(
+      collection(db, 'posts', postId, 'comments'),
+      orderBy('createdAt', 'asc'),
+      limit(150)
+    );
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        onUpdate(
+          snapshot.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<PostComment, 'id'>),
+          }))
+        );
+      },
+      (err) => {
+        console.warn('Post comments listener notice:', err);
+      }
+    );
+  } catch (err) {
+    console.warn('Failed to attach comments listener:', err);
+    return () => {};
+  }
+}
+
+export async function addPostComment(
+  postId: string,
+  user: UserProfile,
+  text: string
+): Promise<void> {
+  const trimmed = text.trim().slice(0, 1000);
+  if (!postId || !trimmed) return;
+  await addDoc(
+    collection(db, 'posts', postId, 'comments'),
+    cleanForFirestore({
+      postId,
+      authorId: user.id,
+      authorName: user.username.slice(0, 32),
+      authorAvatarColor: user.avatarColor || '#0A84FF',
+      authorAvatarUrl: user.avatarUrl,
+      text: trimmed,
+      createdAt: new Date().toISOString(),
+    })
+  );
+  try {
+    await updateDoc(doc(db, 'posts', postId), {
+      commentsCount: increment(1),
+    });
+  } catch {
+    // Non-fatal counter update
+  }
+}
+
+export async function deletePostComment(postId: string, commentId: string): Promise<void> {
+  if (!postId || !commentId) return;
+  await deleteDoc(doc(db, 'posts', postId, 'comments', commentId));
+  try {
+    await updateDoc(doc(db, 'posts', postId), {
+      commentsCount: increment(-1),
+    });
+  } catch {
+    // Non-fatal
+  }
+}

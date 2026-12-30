@@ -1,6 +1,18 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Copy, Check, Trash2, Eye, X, CheckCheck } from 'lucide-react';
+import {
+  Copy,
+  Check,
+  Trash2,
+  Eye,
+  X,
+  CheckCheck,
+  Reply,
+  Pencil,
+  Forward,
+  Star,
+  Pin,
+} from 'lucide-react';
 import { ChatMessage, UserProfile, isCreator } from '../types';
 import { CreatorBadge } from './CreatorBadge';
 
@@ -12,10 +24,17 @@ interface MessageActionBarProps {
   isMine: boolean;
   canDelete: boolean;
   isCopied: boolean;
+  isStarred?: boolean;
+  isPinned?: boolean;
   visible: boolean;
   onReact: (emoji: string) => void;
   onCopy: () => void;
   onDelete: () => void;
+  onReply?: () => void;
+  onEdit?: () => void;
+  onForward?: () => void;
+  onToggleStar?: () => void;
+  onTogglePin?: () => void;
   onShowInfo?: () => void;
   onClose?: () => void;
 }
@@ -26,10 +45,17 @@ export const MessageActionBar: React.FC<MessageActionBarProps> = ({
   isMine,
   canDelete,
   isCopied,
+  isStarred = false,
+  isPinned = false,
   visible,
   onReact,
   onCopy,
   onDelete,
+  onReply,
+  onEdit,
+  onForward,
+  onToggleStar,
+  onTogglePin,
   onShowInfo,
   onClose,
 }) => {
@@ -46,7 +72,7 @@ export const MessageActionBar: React.FC<MessageActionBarProps> = ({
           transition={{ type: 'spring', stiffness: 430, damping: 26, mass: 0.78 }}
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
-          className={`flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-[#161622]/88 backdrop-blur-2xl border border-white/24 shadow-[0_16px_42px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.38)] z-30 max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar ${
+          className={`flex flex-wrap sm:flex-nowrap items-center gap-0.5 px-1.5 py-1 rounded-[20px] sm:rounded-full bg-[#161622]/92 backdrop-blur-2xl border border-white/24 shadow-[0_16px_42px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.38)] z-30 max-w-[calc(100vw-2rem)] ${
             isMine ? 'self-end' : 'self-start'
           }`}
           role="toolbar"
@@ -65,9 +91,9 @@ export const MessageActionBar: React.FC<MessageActionBarProps> = ({
                   type: 'spring',
                   stiffness: 520,
                   damping: 22,
-                  delay: idx * 0.025,
+                  delay: idx * 0.02,
                 }}
-                whileHover={{ scale: 1.32, y: -4 }}
+                whileHover={{ scale: 1.28, y: -3 }}
                 whileTap={{ scale: 0.86 }}
                 onClick={() => {
                   onReact(emoji);
@@ -75,9 +101,9 @@ export const MessageActionBar: React.FC<MessageActionBarProps> = ({
                 }}
                 aria-label={`React with ${emoji}`}
                 title={`React with ${emoji}`}
-                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[15px] sm:text-[17px] leading-none cursor-pointer shrink-0 transition-colors ${
+                className={`w-7 h-7 rounded-full flex items-center justify-center text-[15px] leading-none cursor-pointer shrink-0 transition-colors ${
                   active
-                    ? 'bg-[#0A84FF]/32 ring-1 ring-[#64D2FF]/65 shadow-[0_0_12px_rgba(10,132,255,0.35)]'
+                    ? 'bg-[#0A84FF]/32 ring-1 ring-[#64D2FF]/65'
                     : 'hover:bg-white/14'
                 }`}
               >
@@ -86,7 +112,90 @@ export const MessageActionBar: React.FC<MessageActionBarProps> = ({
             );
           })}
 
-          <div className="w-px h-4 bg-white/18 mx-0.5 shrink-0" />
+          <div className="w-px h-4 bg-white/18 mx-0.5 shrink-0 hidden sm:block" />
+
+          {onReply && (
+            <button
+              type="button"
+              onClick={() => {
+                onReply();
+                onClose?.();
+              }}
+              aria-label="Reply"
+              title="Reply"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-[#F5F5F7]/80 hover:text-[#64D2FF] hover:bg-white/12 transition-colors cursor-pointer shrink-0"
+            >
+              <Reply className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {onEdit && isMine && message.text && (
+            <button
+              type="button"
+              onClick={() => {
+                onEdit();
+                onClose?.();
+              }}
+              aria-label="Edit message"
+              title="Edit message"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-[#F5F5F7]/80 hover:text-[#FFD60A] hover:bg-white/12 transition-colors cursor-pointer shrink-0"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {onForward && (
+            <button
+              type="button"
+              onClick={() => {
+                onForward();
+                onClose?.();
+              }}
+              aria-label="Forward message"
+              title="Forward"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-[#F5F5F7]/80 hover:text-white hover:bg-white/12 transition-colors cursor-pointer shrink-0"
+            >
+              <Forward className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {onToggleStar && (
+            <button
+              type="button"
+              onClick={() => {
+                onToggleStar();
+                onClose?.();
+              }}
+              aria-label={isStarred ? 'Unstar message' : 'Star message'}
+              title={isStarred ? 'Unstar' : 'Star'}
+              className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                isStarred
+                  ? 'text-[#FFD60A] bg-[#FFD60A]/15'
+                  : 'text-[#F5F5F7]/80 hover:text-[#FFD60A] hover:bg-white/12'
+              }`}
+            >
+              <Star className={`w-3.5 h-3.5 ${isStarred ? 'fill-current' : ''}`} />
+            </button>
+          )}
+
+          {onTogglePin && (
+            <button
+              type="button"
+              onClick={() => {
+                onTogglePin();
+                onClose?.();
+              }}
+              aria-label={isPinned ? 'Unpin message' : 'Pin message'}
+              title={isPinned ? 'Unpin' : 'Pin'}
+              className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                isPinned
+                  ? 'text-[#64D2FF] bg-[#64D2FF]/15'
+                  : 'text-[#F5F5F7]/80 hover:text-[#64D2FF] hover:bg-white/12'
+              }`}
+            >
+              <Pin className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           {onShowInfo && (
             <button
@@ -97,7 +206,7 @@ export const MessageActionBar: React.FC<MessageActionBarProps> = ({
               }}
               aria-label="Seen by info"
               title="Seen by info"
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[#F5F5F7]/80 hover:text-[#64D2FF] hover:bg-white/12 transition-colors cursor-pointer shrink-0"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-[#F5F5F7]/80 hover:text-[#64D2FF] hover:bg-white/12 transition-colors cursor-pointer shrink-0"
             >
               <Eye className="w-3.5 h-3.5" />
             </button>
@@ -111,7 +220,7 @@ export const MessageActionBar: React.FC<MessageActionBarProps> = ({
             }}
             aria-label={isCopied ? 'Copied' : 'Copy message'}
             title={isCopied ? 'Copied!' : 'Copy message'}
-            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+            className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
               isCopied
                 ? 'text-[#30D158] bg-[#30D158]/15'
                 : 'text-[#F5F5F7]/80 hover:text-white hover:bg-white/12'
@@ -133,7 +242,7 @@ export const MessageActionBar: React.FC<MessageActionBarProps> = ({
               }}
               aria-label="Delete message"
               title="Delete message"
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[#FF6961]/85 hover:text-[#FF6961] hover:bg-[#FF453A]/18 transition-colors cursor-pointer shrink-0"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-[#FF6961]/85 hover:text-[#FF6961] hover:bg-[#FF453A]/18 transition-colors cursor-pointer shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>

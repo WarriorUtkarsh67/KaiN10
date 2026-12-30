@@ -1,5 +1,5 @@
 import React from 'react';
-import { DirectConversation, UserProfile, FriendRequest } from '../types';
+import { DirectConversation, UserProfile, FriendRequest, StoryItem } from '../types';
 import { ChatsTab } from './ChatsTab';
 
 interface DesktopMiddleListProps {
@@ -8,12 +8,14 @@ interface DesktopMiddleListProps {
   currentUser: UserProfile;
   activeChatId: string | null;
   incomingRequests: FriendRequest[];
+  stories?: StoryItem[];
   onSelectChat: (chatId: string) => void;
   onStartChatWithUser: (targetUser: UserProfile) => void;
-  sentRequests?: string[];
-  onAddFriend?: (targetUsername: string) => void;
+  onCreateGroup?: (name: string, color: string, members: UserProfile[]) => Promise<void>;
+  onReplyToStory?: (story: StoryItem, text: string) => Promise<void>;
+  sentRequests: string[];
+  onAddFriend: (targetUsername: string) => void;
   onInspectUser?: (user: UserProfile) => void;
-  className?: string;
 }
 
 export const DesktopMiddleList: React.FC<DesktopMiddleListProps> = ({
@@ -22,23 +24,28 @@ export const DesktopMiddleList: React.FC<DesktopMiddleListProps> = ({
   currentUser,
   activeChatId,
   incomingRequests,
+  stories = [],
   onSelectChat,
   onStartChatWithUser,
-  sentRequests = [],
+  onCreateGroup,
+  onReplyToStory,
+  sentRequests,
   onAddFriend,
   onInspectUser,
-  className,
 }) => {
   return (
-    <div className={className || 'w-[258px] xl:w-[280px] shrink-0 h-full glass-panel overflow-hidden'}>
+    <div className="w-[290px] xl:w-[320px] shrink-0 h-full glass-panel flex flex-col overflow-hidden">
       <ChatsTab
         conversations={conversations}
         registeredUsers={registeredUsers}
         currentUser={currentUser}
         activeChatId={activeChatId}
         incomingRequests={incomingRequests}
+        stories={stories}
         onSelectChat={onSelectChat}
         onStartChatWithUser={onStartChatWithUser}
+        onCreateGroup={onCreateGroup}
+        onReplyToStory={onReplyToStory}
         sentRequests={sentRequests}
         onAddFriend={onAddFriend}
         onInspectUser={onInspectUser}

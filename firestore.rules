@@ -11,13 +11,8 @@ service cloud.firestore {
         && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    // Helper: Optional auth gate.
-    // IMPORTANT: Enable Email/Password (or Anonymous) Auth in
-    // Firebase Console -> Authentication -> Sign-in method FIRST,
-    // then replace `return true;` below with `return request.auth != null;`
-    // (and enable owner/participant checks marked in comments below).
-    // Turning on `request.auth != null` before enabling Auth in the console
-    // will lock out all username/password users who do not yet have a Firebase Auth token.
+    // Helper: Session gate compatible with existing kai-chat username/password accounts.
+    // Once Email/Password Auth is enabled in Firebase Console, tighten to `request.auth != null`.
     function isAllowedSession() {
       return true;
     }
@@ -32,6 +27,24 @@ service cloud.firestore {
       return !(field in data)
         || data[field] == null
         || (data[field] is list && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || data[field] is bool;
+    }
+
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidOptionalMap(data, field, maxSize) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is map && data[field].size() <= maxSize);
     }
 
     function isValidUserPayload(data) {
@@ -57,7 +70,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'securityQuestion', 160)
         && isValidOptionalString(data, 'securityAnswerHash', 128)
         && isValidOptionalString(data, 'recoveryCodeHash', 128)
-        && (!( 'isOnline' in data ) || data.isOnline is bool)
+        && isValidOptionalBool(data, 'isOnline')
         && isValidOptionalList(data, 'friends', 200)
         && isValidOptionalList(data, 'blockedUsers', 200);
     }
@@ -69,7 +82,13 @@ service cloud.firestore {
           'senderAvatarUrl', 'targetId', 'createdAt', 'imageUrl',
           'attachmentUrl', 'attachmentName', 'attachmentType',
           'sticker', 'reactions', 'readBy',
-          'type', 'fileId', 'fileName', 'fileSize', 'mimeType'
+          'type', 'fileId', 'fileName', 'fileSize', 'mimeType', 'duration',
+          'replyToId', 'replyToSender', 'replyToText',
+          'edited', 'editedAt', 'forwarded', 'starredBy', 'expiresAt',
+          'callKind',
+          'sharedPostId', 'sharedPostCaption', 'sharedPostAuthor',
+          'sharedPostFileId', 'sharedPostType',
+          'storyReplyId', 'storyReplyCaption'
         ])
         && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 32
@@ -85,37 +104,125 @@ service cloud.firestore {
         && isValidOptionalString(data, 'fileId', 128)
         && isValidOptionalString(data, 'fileName', 255)
         && isValidOptionalString(data, 'mimeType', 128)
+        && isValidOptionalString(data, 'replyToId', 128)
+        && isValidOptionalString(data, 'replyToSender', 64)
+        && isValidOptionalString(data, 'replyToText', 500)
+        && isValidOptionalString(data, 'editedAt', 64)
+        && isValidOptionalString(data, 'expiresAt', 64)
+        && isValidOptionalString(data, 'sharedPostId', 128)
+        && isValidOptionalString(data, 'sharedPostCaption', 500)
+        && isValidOptionalString(data, 'sharedPostAuthor', 64)
+        && isValidOptionalString(data, 'sharedPostFileId', 128)
+        && isValidOptionalString(data, 'storyReplyId', 128)
+        && isValidOptionalString(data, 'storyReplyCaption', 500)
+        && isValidOptionalBool(data, 'edited')
+        && isValidOptionalBool(data, 'forwarded')
+        && isValidOptionalNumber(data, 'duration', 0, 86400)
+        && isValidOptionalNumber(data, 'fileSize', 0, 20971520)
         && (!( 'type' in data )
           || data.type == null
-          || data.type in ['image', 'video', 'file'])
-        && (!( 'fileSize' in data )
-          || data.fileSize == null
-          || (data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 20971520))
+          || data.type in ['image', 'video', 'audio', 'file', 'call'])
+        && (!( 'callKind' in data )
+          || data.callKind == null
+          || data.callKind in ['voice', 'video'])
+        && (!( 'sharedPostType' in data )
+          || data.sharedPostType == null
+          || data.sharedPostType in ['image', 'video', 'text'])
         && (!( 'attachmentType' in data )
           || data.attachmentType == null
-          || data.attachmentType in ['image', 'video', 'file', 'sticker'])
-        && (!( 'reactions' in data )
-          || data.reactions == null
-          || (data.reactions is map && data.reactions.size() <= 20))
-        && (!( 'readBy' in data )
-          || data.readBy == null
-          || (data.readBy is map && data.readBy.size() <= 200));
+          || data.attachmentType in ['image', 'video', 'audio', 'file', 'sticker'])
+        && isValidOptionalMap(data, 'reactions', 20)
+        && isValidOptionalMap(data, 'readBy', 200)
+        && isValidOptionalList(data, 'starredBy', 200);
     }
 
     function isValidChatPayload(data) {
       return data.keys().hasOnly([
           'id', 'participantIds', 'participantNames',
           'participantColors', 'participantAvatarUrls',
-          'createdAt', 'lastMessageText', 'lastMessageTime'
+          'createdAt', 'lastMessageText', 'lastMessageTime',
+          'isGroup', 'groupName', 'groupColor', 'groupAdminId',
+          'typingBy', 'pinnedMessageId', 'pinnedMessageText',
+          'pinnedMessageSender', 'disappearingHours'
         ])
         && isValidOptionalString(data, 'id', 128)
-        && isValidOptionalList(data, 'participantIds', 10)
-        && isValidOptionalList(data, 'participantNames', 10)
-        && isValidOptionalList(data, 'participantColors', 10)
-        && isValidOptionalList(data, 'participantAvatarUrls', 10)
+        && isValidOptionalList(data, 'participantIds', 50)
+        && isValidOptionalList(data, 'participantNames', 50)
+        && isValidOptionalList(data, 'participantColors', 50)
+        && isValidOptionalList(data, 'participantAvatarUrls', 50)
         && isValidOptionalString(data, 'createdAt', 64)
         && isValidOptionalString(data, 'lastMessageText', 500)
-        && isValidOptionalString(data, 'lastMessageTime', 64);
+        && isValidOptionalString(data, 'lastMessageTime', 64)
+        && isValidOptionalBool(data, 'isGroup')
+        && isValidOptionalString(data, 'groupName', 64)
+        && isValidOptionalString(data, 'groupColor', 32)
+        && isValidOptionalString(data, 'groupAdminId', 128)
+        && isValidOptionalMap(data, 'typingBy', 50)
+        && isValidOptionalString(data, 'pinnedMessageId', 128)
+        && isValidOptionalString(data, 'pinnedMessageText', 500)
+        && isValidOptionalString(data, 'pinnedMessageSender', 64)
+        && isValidOptionalNumber(data, 'disappearingHours', 0, 168);
+    }
+
+    function isValidStoryPayload(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'type', 'createdAt', 'expiresAt'])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'authorAvatarColor', 'authorAvatarUrl',
+          'type', 'fileId', 'mimeType', 'caption', 'textBg',
+          'createdAt', 'expiresAt', 'viewers', 'reactions'
+        ])
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 32
+        && data.type in ['image', 'video', 'text']
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+        && data.expiresAt is string && data.expiresAt.size() >= 1 && data.expiresAt.size() <= 64
+        && isValidOptionalString(data, 'authorAvatarColor', 32)
+        && isValidOptionalString(data, 'authorAvatarUrl', 400000)
+        && isValidOptionalString(data, 'fileId', 128)
+        && isValidOptionalString(data, 'mimeType', 128)
+        && isValidOptionalString(data, 'caption', 500)
+        && isValidOptionalString(data, 'textBg', 200)
+        && isValidOptionalMap(data, 'viewers', 200)
+        && isValidOptionalMap(data, 'reactions', 20);
+    }
+
+    function isValidPostPayload(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'type', 'createdAt'])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'authorAvatarColor', 'authorAvatarUrl',
+          'type', 'fileId', 'fileName', 'mimeType', 'caption', 'location',
+          'textBg', 'createdAt', 'likes', 'savedBy', 'commentsCount'
+        ])
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 32
+        && data.type in ['image', 'video', 'text']
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+        && isValidOptionalString(data, 'authorAvatarColor', 32)
+        && isValidOptionalString(data, 'authorAvatarUrl', 400000)
+        && isValidOptionalString(data, 'fileId', 128)
+        && isValidOptionalString(data, 'fileName', 255)
+        && isValidOptionalString(data, 'mimeType', 128)
+        && isValidOptionalString(data, 'caption', 2000)
+        && isValidOptionalString(data, 'location', 80)
+        && isValidOptionalString(data, 'textBg', 200)
+        && isValidOptionalList(data, 'likes', 500)
+        && isValidOptionalList(data, 'savedBy', 500)
+        && isValidOptionalNumber(data, 'commentsCount', 0, 100000);
+    }
+
+    function isValidCommentPayload(data) {
+      return data.keys().hasAll(['postId', 'authorId', 'authorName', 'text', 'createdAt'])
+        && data.keys().hasOnly([
+          'postId', 'authorId', 'authorName', 'authorAvatarColor',
+          'authorAvatarUrl', 'text', 'createdAt'
+        ])
+        && data.postId is string && data.postId.size() >= 1 && data.postId.size() <= 128
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 32
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+        && isValidOptionalString(data, 'authorAvatarColor', 32)
+        && isValidOptionalString(data, 'authorAvatarUrl', 400000);
     }
 
     function isValidFriendRequestPayload(data) {
@@ -141,8 +248,6 @@ service cloud.firestore {
       allow list: if isAllowedSession();
       allow get: if isAllowedSession() && isValidId(userId);
       allow create: if isAllowedSession() && isValidId(userId) && isValidUserPayload(request.resource.data);
-      // After enabling Firebase Auth, tighten to:
-      // allow update, delete: if request.auth != null && resource.data.uid == request.auth.uid;
       allow update: if isAllowedSession()
         && isValidId(userId)
         && isValidUserPayload(request.resource.data)
@@ -155,7 +260,7 @@ service cloud.firestore {
       allow delete: if isAllowedSession() && isValidId(userId);
     }
 
-    // Direct chats (actual participant field is `participantIds`)
+    // Direct & Group chats
     match /chats/{chatId} {
       allow list: if isAllowedSession();
       allow get: if isAllowedSession() && isValidId(chatId);
@@ -163,17 +268,21 @@ service cloud.firestore {
         && isValidId(chatId)
         && isValidChatPayload(request.resource.data)
         && ('participantIds' in request.resource.data)
-        && request.resource.data.participantIds.size() == 2;
+        && request.resource.data.participantIds.size() >= 2
+        && request.resource.data.participantIds.size() <= 50;
       allow update: if isAllowedSession()
         && isValidId(chatId)
         && isValidChatPayload(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'participantNames', 'participantColors', 'participantAvatarUrls',
-          'lastMessageText', 'lastMessageTime'
+          'participantIds', 'participantNames', 'participantColors',
+          'participantAvatarUrls', 'lastMessageText', 'lastMessageTime',
+          'groupName', 'groupColor', 'typingBy',
+          'pinnedMessageId', 'pinnedMessageText', 'pinnedMessageSender',
+          'disappearingHours'
         ]);
       allow delete: if isAllowedSession() && isValidId(chatId);
 
-      // Messages inside direct chats
+      // Messages inside direct & group chats
       match /messages/{messageId} {
         allow list: if isAllowedSession();
         allow get: if isAllowedSession() && isValidId(messageId);
@@ -186,26 +295,53 @@ service cloud.firestore {
           && isValidId(chatId)
           && isValidId(messageId)
           && isValidMessagePayload(request.resource.data)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'readBy']);
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'text', 'edited', 'editedAt', 'reactions', 'readBy', 'starredBy'
+          ]);
         allow delete: if isAllowedSession() && isValidId(chatId) && isValidId(messageId);
       }
     }
 
-    // Public Class 10 room messages
-    match /rooms/{roomId}/messages/{messageId} {
+    // Stories / Status (24h ephemeral)
+    match /stories/{storyId} {
       allow list: if isAllowedSession();
-      allow get: if isAllowedSession() && isValidId(messageId);
+      allow get: if isAllowedSession() && isValidId(storyId);
       allow create: if isAllowedSession()
-        && isValidId(roomId)
-        && isValidId(messageId)
-        && isValidMessagePayload(request.resource.data)
-        && request.resource.data.targetId == roomId;
+        && isValidId(storyId)
+        && isValidStoryPayload(request.resource.data);
       allow update: if isAllowedSession()
-        && isValidId(roomId)
-        && isValidId(messageId)
-        && isValidMessagePayload(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'readBy']);
-      allow delete: if isAllowedSession() && isValidId(roomId) && isValidId(messageId);
+        && isValidId(storyId)
+        && isValidStoryPayload(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewers', 'reactions']);
+      allow delete: if isAllowedSession() && isValidId(storyId);
+    }
+
+    // Instagram-style Feed Posts & Video Reels
+    match /posts/{postId} {
+      allow list: if isAllowedSession();
+      allow get: if isAllowedSession() && isValidId(postId);
+      allow create: if isAllowedSession()
+        && isValidId(postId)
+        && isValidPostPayload(request.resource.data);
+      allow update: if isAllowedSession()
+        && isValidId(postId)
+        && isValidPostPayload(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'caption', 'location', 'likes', 'savedBy', 'commentsCount'
+        ]);
+      allow delete: if isAllowedSession() && isValidId(postId);
+
+      // Comments on a post
+      match /comments/{commentId} {
+        allow list: if isAllowedSession();
+        allow get: if isAllowedSession() && isValidId(commentId);
+        allow create: if isAllowedSession()
+          && isValidId(postId)
+          && isValidId(commentId)
+          && isValidCommentPayload(request.resource.data)
+          && request.resource.data.postId == postId;
+        allow delete: if isAllowedSession() && isValidId(postId) && isValidId(commentId);
+      }
     }
 
     // Friend requests
@@ -220,6 +356,23 @@ service cloud.firestore {
         && isValidFriendRequestPayload(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
       allow delete: if isAllowedSession() && isValidId(requestId);
+    }
+
+    // Legacy room rule kept for safety
+    match /rooms/{roomId}/messages/{messageId} {
+      allow list: if isAllowedSession();
+      allow get: if isAllowedSession() && isValidId(messageId);
+      allow create: if isAllowedSession()
+        && isValidId(roomId)
+        && isValidId(messageId)
+        && isValidMessagePayload(request.resource.data)
+        && request.resource.data.targetId == roomId;
+      allow update: if isAllowedSession()
+        && isValidId(roomId)
+        && isValidId(messageId)
+        && isValidMessagePayload(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'readBy']);
+      allow delete: if isAllowedSession() && isValidId(roomId) && isValidId(messageId);
     }
 
     // Default deny for everything else

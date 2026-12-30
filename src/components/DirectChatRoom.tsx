@@ -1,22 +1,89 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Paperclip, Send, ArrowLeft, CheckCheck, Loader2, AlertCircle, Shield, Smile, X, FileText, Film } from 'lucide-react';
-import { ChatMessage, ChatAttachment, MediaMessageType, DirectConversation, UserProfile, isCreator } from '../types';
+import {
+  Paperclip,
+  Send,
+  ArrowLeft,
+  CheckCheck,
+  Loader2,
+  AlertCircle,
+  Smile,
+  X,
+  FileText,
+  Film,
+  Mic,
+  Phone,
+  Video,
+  Search,
+  MoreVertical,
+  Pin,
+  Star,
+  Clock,
+  Image as ImageIcon,
+  VolumeX,
+  Volume2,
+  Palette,
+  Users,
+  Reply,
+  Pencil,
+  Forward,
+} from 'lucide-react';
+import {
+  ChatMessage,
+  ChatAttachment,
+  MediaMessageType,
+  DirectConversation,
+  UserProfile,
+  CHAT_WALLPAPERS,
+  isCreator,
+} from '../types';
 import { CreatorBadge } from './CreatorBadge';
 import { StickerPicker } from './StickerPicker';
 import { MessageAttachment } from './MessageAttachment';
-import { MessageActionBar, ReactionPills, MessageReadInfoModal, getMessageReaders } from './MessageActions';
-import { uploadChatMedia, detectMediaType, formatFileSize, getChatMediaUrl, MAX_CHAT_MEDIA_BYTES } from '../lib/appwrite';
+import { VoiceNoteRecorder } from './VoiceNoteRecorder';
+import {
+  MessageActionBar,
+  ReactionPills,
+  MessageReadInfoModal,
+  getMessageReaders,
+} from './MessageActions';
+import {
+  GroupInfoModal,
+  ForwardMessageModal,
+  ChatMediaGalleryModal,
+  StarredMessagesModal,
+  CallOverlayModal,
+} from './ChatModals';
+import {
+  uploadChatMedia,
+  detectMediaType,
+  formatFileSize,
+  getChatMediaUrl,
+  MAX_CHAT_MEDIA_BYTES,
+} from '../lib/appwrite';
+import {
+  editDirectMessage,
+  toggleStarDirectMessage,
+  setChatPinnedMessage,
+  setChatDisappearingMode,
+  setChatTypingStatus,
+  updateGroupChatDetails,
+  addGroupMember,
+  removeGroupMember,
+} from '../firebase';
 
 interface DirectChatRoomProps {
   conversation: DirectConversation;
+  allConversations?: DirectConversation[];
   currentUser: UserProfile;
   messages: ChatMessage[];
   onSendMessage: (text: string, attachment?: ChatAttachment) => void;
+  onForwardMessage?: (targetChatId: string, msg: ChatMessage) => void;
   onDeleteMessage?: (messageId: string) => void;
   onToggleReaction?: (messageId: string, emoji: string) => void;
   onMarkRead?: (messageIds: string[]) => void;
   onBack?: () => void;
+  onJumpToPost?: (postId: string) => void;
   isParticipantOnline?: boolean;
   registeredUsers?: UserProfile[];
   onInspectUser?: (user: UserProfile) => void;
@@ -24,13 +91,16 @@ interface DirectChatRoomProps {
 
 export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   conversation,
+  allConversations = [],
   currentUser,
   messages,
   onSendMessage,
+  onForwardMessage,
   onDeleteMessage,
   onToggleReaction,
   onMarkRead,
   onBack,
+  onJumpToPost,
   isParticipantOnline,
   registeredUsers = [],
   onInspectUser,
@@ -42,11 +112,96 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   const [selectedMediaType, setSelectedMediaType] = useState<MediaMessageType | null>(null);
   const [selectedImagePreview, setSelectedImagePreview] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [toastError, setToastError] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ text: string; isError?: boolean } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const [showStickerPicker, setShowStickerPicker] = useState(false);
 
-  // Message actions & Instagram-style reactions (long-press trigger)
+  // WhatsApp & Instagram extras
+  const [recordingVoice, setRecordingVoice] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
+  const [forwardMsg, setForwardMsg] = useState<ChatMessage | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [mediaGalleryOpen, setMediaGalleryOpen] = useState(false);
+  const [starredOpen, setStarredOpen] = useState(false);
+  const [groupInfoOpen, setGroupInfoOpen] = useState(false);
+  const [wallpaperPickerOpen, setWallpaperPickerOpen] = useState(false);
+  const [callState, setCallState] = useState<{ open: boolean; kind: 'voice' | 'video' }>({
+    open: false,
+    kind: 'voice',
+  });
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+
+  const [wallpaperId, setWallpaperId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(`kai_wall_${conversation.id}`) || 'default';
+    } catch {
+      return 'default';
+    }
+  });
+  const [isChatMuted, setIsChatMuted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(`kai_mute_${conversation.id}`) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  // Reload per-chat local preferences when switching conversations
+  useEffect(() => {
+    try {
+      setWallpaperId(localStorage.getItem(`kai_wall_${conversation.id}`) || 'default');
+      setIsChatMuted(localStorage.getItem(`kai_mute_${conversation.id}`) === '1');
+    } catch {}
+    setReplyingTo(null);
+    setEditingMsg(null);
+    setSearchOpen(false);
+    setSearchTerm('');
+    setMenuOpen(false);
+    setRecordingVoice(false);
+  }, [conversation.id]);
+
+  // Typing indicator broadcast (debounced >= 1.5s)
+  const typingTimeoutRef = useRef<number | null>(null);
+  const lastTypingPingRef = useRef<number>(0);
+
+  const notifyTyping = (text: string) => {
+    const now = Date.now();
+    if (!text.trim()) {
+      if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
+      setChatTypingStatus(conversation.id, currentUser.username, false);
+      return;
+    }
+    if (now - lastTypingPingRef.current > 2000) {
+      lastTypingPingRef.current = now;
+      setChatTypingStatus(conversation.id, currentUser.username, true);
+    }
+    if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
+    typingTimeoutRef.current = window.setTimeout(() => {
+      setChatTypingStatus(conversation.id, currentUser.username, false);
+    }, 3000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
+      setChatTypingStatus(conversation.id, currentUser.username, false);
+    };
+  }, [conversation.id, currentUser.username]);
+
+  // Compute active typing peers (within last 8s)
+  const activeTypers = Object.entries(conversation.typingBy || {})
+    .filter(([k, ts]) => {
+      if (k.toLowerCase() === currentUser.username.toLowerCase()) return false;
+      if (k.toLowerCase() === currentUser.id.toLowerCase()) return false;
+      const ms = new Date(String(ts)).getTime();
+      return !isNaN(ms) && Date.now() - ms < 8000;
+    })
+    .map(([k]) => k);
+
+  // Message actions & Instagram-style reactions
   const [hoveredMsgId, setHoveredMsgId] = useState<string | null>(null);
   const [activeActionMsgId, setActiveActionMsgId] = useState<string | null>(null);
   const [pressingMsgId, setPressingMsgId] = useState<string | null>(null);
@@ -60,20 +215,37 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   const longPressFiredRef = useRef(false);
   const markedReadRef = useRef<Set<string>>(new Set());
 
-  // Rate Limiting / Spam Ban State
+  // Rate Limiting
   const [isMuted, setIsMuted] = useState(false);
   const [muteRemainingSeconds, setMuteRemainingSeconds] = useState(0);
   const recentSentTimestampsRef = useRef<number[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const msgRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // Reset tracked read set when switching conversations
   useEffect(() => {
     markedReadRef.current = new Set();
   }, [conversation.id]);
 
-  // Mark unread messages from the other participant as read automatically when visible
+  // Filter out expired disappearing messages
+  const visibleMessages = messages.filter((m) => {
+    if (m.expiresAt) {
+      const expMs = new Date(m.expiresAt).getTime();
+      if (!isNaN(expMs) && expMs <= Date.now()) return false;
+    }
+    if (searchTerm.trim()) {
+      const q = searchTerm.toLowerCase();
+      return (
+        (m.text || '').toLowerCase().includes(q) ||
+        (m.fileName || '').toLowerCase().includes(q) ||
+        (m.senderName || '').toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  // Mark unread messages as read automatically
   useEffect(() => {
     if (!onMarkRead || messages.length === 0) return;
     const userKey = currentUser.username.trim().toLowerCase();
@@ -99,9 +271,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
 
     flushUnread();
     document.addEventListener('visibilitychange', flushUnread);
-    return () => {
-      document.removeEventListener('visibilitychange', flushUnread);
-    };
+    return () => document.removeEventListener('visibilitychange', flushUnread);
   }, [messages, conversation.id, currentUser.id, currentUser.username, onMarkRead]);
 
   useEffect(() => {
@@ -112,12 +282,9 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     };
   }, []);
 
-  // Revoke any active preview object URL on unmount or replacement
   useEffect(() => {
     return () => {
-      if (selectedImagePreview) {
-        URL.revokeObjectURL(selectedImagePreview);
-      }
+      if (selectedImagePreview) URL.revokeObjectURL(selectedImagePreview);
     };
   }, [selectedImagePreview]);
 
@@ -130,10 +297,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     setPressingMsgId(null);
   };
 
-  const handleMessagePointerDown = (
-    e: React.PointerEvent,
-    msgId: string
-  ) => {
+  const handleMessagePointerDown = (e: React.PointerEvent, msgId: string) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     clearLongPress();
     longPressFiredRef.current = false;
@@ -146,18 +310,17 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         try {
           navigator.vibrate(15);
-        } catch {
-          // Ignore vibrate errors on restricted devices
-        }
+        } catch {}
       }
     }, 450);
   };
 
   const handleMessagePointerMove = (e: React.PointerEvent) => {
     if (!pressStartPosRef.current || !longPressTimerRef.current) return;
-    const dx = Math.abs(e.clientX - pressStartPosRef.current.x);
-    const dy = Math.abs(e.clientY - pressStartPosRef.current.y);
-    if (dx > 10 || dy > 10) {
+    if (
+      Math.abs(e.clientX - pressStartPosRef.current.x) > 10 ||
+      Math.abs(e.clientY - pressStartPosRef.current.y) > 10
+    ) {
       clearLongPress();
     }
   };
@@ -178,9 +341,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     if (!onToggleReaction) return;
     onToggleReaction(msgId, '❤️');
     setHeartBurstMsgId(msgId);
-    window.setTimeout(() => {
-      setHeartBurstMsgId((prev) => (prev === msgId ? null : prev));
-    }, 650);
+    window.setTimeout(() => setHeartBurstMsgId((prev) => (prev === msgId ? null : prev)), 650);
   };
 
   const handleBubbleClick = (msgId: string) => {
@@ -196,9 +357,15 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
       return;
     }
     lastTapRef.current = { id: msgId, time: now };
-    if (activeActionMsgId) {
-      setActiveActionMsgId(null);
-    }
+    if (activeActionMsgId) setActiveActionMsgId(null);
+  };
+
+  const jumpToMessage = (messageId: string) => {
+    const el = msgRefs.current[messageId];
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMsgId(messageId);
+    window.setTimeout(() => setHighlightedMsgId((p) => (p === messageId ? null : p)), 1500);
   };
 
   const lastMsgIdRef = useRef<string | null>(null);
@@ -207,6 +374,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   }, [conversation.id]);
 
   useEffect(() => {
+    if (searchTerm.trim()) return;
     const newestId = messages.length > 0 ? messages[messages.length - 1].id : null;
     if (newestId && newestId !== lastMsgIdRef.current) {
       messagesEndRef.current?.scrollIntoView({
@@ -216,9 +384,8 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     } else if (!newestId) {
       lastMsgIdRef.current = null;
     }
-  }, [messages]);
+  }, [messages, searchTerm]);
 
-  // Handle Mute Countdown
   useEffect(() => {
     if (isMuted && muteRemainingSeconds > 0) {
       const interval = setInterval(() => {
@@ -239,7 +406,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   const checkRateLimit = (): boolean => {
     const now = Date.now();
     const recent = recentSentTimestampsRef.current.filter((t) => now - t <= 5000);
-    if (recent.length >= 3) {
+    if (recent.length >= 4) {
       setIsMuted(true);
       setMuteRemainingSeconds(60);
       return false;
@@ -248,30 +415,22 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     return true;
   };
 
-  const showUploadToast = (msg: string) => {
-    setToastError(msg);
+  const showToast = (text: string, isError = false) => {
+    setToastMsg({ text, isError });
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => {
-      setToastError(null);
-    }, 3500);
+    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 3000);
   };
 
-  // Handle Image, Video & File Selection (max 20 MB)
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     setUploadError(null);
     if (file.size > MAX_CHAT_MEDIA_BYTES) {
       setUploadError('File is too large. Maximum size is 20 MB.');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
-
-    if (selectedImagePreview) {
-      URL.revokeObjectURL(selectedImagePreview);
-    }
-
+    if (selectedImagePreview) URL.revokeObjectURL(selectedImagePreview);
     const mediaType = detectMediaType(file);
     setSelectedFile(file);
     setSelectedMediaType(mediaType);
@@ -279,16 +438,11 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     setSelectedImagePreview(
       mediaType === 'image' || mediaType === 'video' ? URL.createObjectURL(file) : null
     );
-
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const clearSelectedFile = () => {
-    if (selectedImagePreview) {
-      URL.revokeObjectURL(selectedImagePreview);
-    }
+    if (selectedImagePreview) URL.revokeObjectURL(selectedImagePreview);
     setSelectedFile(null);
     setSelectedMediaType(null);
     setSelectedImagePreview(null);
@@ -302,7 +456,37 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     onSendMessage('', {
       attachmentType: 'sticker',
       sticker,
+      expiresAt: conversation.disappearingHours
+        ? new Date(Date.now() + conversation.disappearingHours * 3600000).toISOString()
+        : undefined,
     });
+  };
+
+  const handleSendVoiceNote = async (file: File, durationSec: number) => {
+    setRecordingVoice(false);
+    setIsUploadingFile(true);
+    setUploadProgress(0);
+    try {
+      const uploaded = await uploadChatMedia(file, (pct) => setUploadProgress(pct));
+      onSendMessage('', {
+        type: 'audio',
+        fileId: uploaded.$id,
+        fileName: file.name,
+        fileSize: file.size,
+        mimeType: file.type,
+        duration: durationSec,
+        attachmentType: 'audio',
+        attachmentName: file.name,
+        expiresAt: conversation.disappearingHours
+          ? new Date(Date.now() + conversation.disappearingHours * 3600000).toISOString()
+          : undefined,
+      });
+    } catch {
+      showToast('Upload failed — try again.', true);
+    } finally {
+      setIsUploadingFile(false);
+      setUploadProgress(0);
+    }
   };
 
   const handleSend = async (e: React.FormEvent) => {
@@ -312,31 +496,41 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     const trimmed = inputText.trim();
     if (!trimmed && !selectedFile) return;
 
+    // Inline Edit Mode
+    if (editingMsg && !selectedFile) {
+      try {
+        await editDirectMessage(conversation.id, editingMsg.id, trimmed);
+        showToast('Message edited');
+      } catch {
+        showToast('Could not edit message.', true);
+      }
+      setEditingMsg(null);
+      setInputText('');
+      setChatTypingStatus(conversation.id, currentUser.username, false);
+      return;
+    }
+
     if (!checkRateLimit()) return;
 
     let attachment: ChatAttachment | undefined = undefined;
-
     if (selectedFile) {
       const mediaType: MediaMessageType = selectedMediaType || detectMediaType(selectedFile);
       setIsUploadingFile(true);
       setUploadProgress(0);
       setUploadError(null);
       try {
-        const uploaded = await uploadChatMedia(selectedFile, (pct) => {
-          setUploadProgress(pct);
-        });
+        const uploaded = await uploadChatMedia(selectedFile, (pct) => setUploadProgress(pct));
         attachment = {
           type: mediaType,
           fileId: uploaded.$id,
           fileName: selectedFile.name,
           fileSize: selectedFile.size,
           mimeType: selectedFile.type || 'application/octet-stream',
-          attachmentType: mediaType,
+          attachmentType: mediaType === 'call' ? undefined : mediaType,
           attachmentName: selectedFile.name,
         };
-      } catch (err: any) {
-        console.error('Upload failed:', err?.message || 'Storage error');
-        showUploadToast('Upload failed — try again.');
+      } catch {
+        showToast('Upload failed — try again.', true);
         setIsUploadingFile(false);
         setUploadProgress(0);
         return;
@@ -346,57 +540,105 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
       clearSelectedFile();
     }
 
-    onSendMessage(trimmed, attachment);
+    const extra: ChatAttachment = {
+      ...attachment,
+      ...(replyingTo
+        ? {
+            replyToId: replyingTo.id,
+            replyToSender: replyingTo.senderName,
+            replyToText:
+              replyingTo.text ||
+              replyingTo.sticker ||
+              replyingTo.fileName ||
+              (replyingTo.type === 'audio' ? 'Voice note' : 'Media'),
+          }
+        : {}),
+      ...(conversation.disappearingHours
+        ? {
+            expiresAt: new Date(
+              Date.now() + conversation.disappearingHours * 3600000
+            ).toISOString(),
+          }
+        : {}),
+    };
+
+    onSendMessage(trimmed, Object.keys(extra).length > 0 ? extra : undefined);
     setInputText('');
+    setReplyingTo(null);
+    setChatTypingStatus(conversation.id, currentUser.username, false);
   };
 
   const initials = conversation.participantName
     .split(' ')
     .map((n) => n[0])
     .join('')
+    .slice(0, 2)
     .toUpperCase();
 
-  const recipientIsCreator = isCreator(conversation.participantName);
-  const isOnline = isParticipantOnline ?? (conversation.status === 'Online');
+  const recipientIsCreator = !conversation.isGroup && isCreator(conversation.participantName);
+  const isOnline = !conversation.isGroup && (isParticipantOnline ?? (conversation.status === 'Online'));
+  const currentWallpaper = CHAT_WALLPAPERS.find((w) => w.id === wallpaperId)?.style || '';
+  const userKey = currentUser.username.trim().toLowerCase();
+
+  const toggleMuteChat = () => {
+    const next = !isChatMuted;
+    setIsChatMuted(next);
+    try {
+      localStorage.setItem(`kai_mute_${conversation.id}`, next ? '1' : '0');
+    } catch {}
+    showToast(next ? 'Notifications muted for this chat' : 'Notifications unmuted');
+  };
+
+  const selectWallpaper = (id: string) => {
+    setWallpaperId(id);
+    setWallpaperPickerOpen(false);
+    try {
+      localStorage.setItem(`kai_wall_${conversation.id}`, id);
+    } catch {}
+  };
 
   return (
-    <div className="flex flex-col h-full w-full bg-transparent text-[#F5F5F7] relative overflow-hidden">
-      {/* Upload Failure Toast */}
+    <div
+      className="flex flex-col h-full w-full bg-transparent text-[#F5F5F7] relative overflow-hidden"
+      style={currentWallpaper ? { backgroundImage: currentWallpaper } : undefined}
+    >
+      {/* Toast Notification */}
       <AnimatePresence>
-        {toastError && (
+        {toastMsg && (
           <motion.div
-            initial={{ opacity: 0, y: -16, scale: 0.94, filter: 'blur(8px)' }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, y: -12, scale: 0.95, filter: 'blur(6px)' }}
-            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-            role="status"
-            className="absolute top-16 sm:top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-[#2A1216]/92 backdrop-blur-xl border border-[#FF453A]/45 text-[#FFD2CF] text-xs font-medium flex items-center gap-2 shadow-[0_12px_32px_rgba(0,0,0,0.45)] whitespace-nowrap"
+            initial={{ opacity: 0, y: -16, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.95 }}
+            className={`absolute top-16 sm:top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full backdrop-blur-xl border text-xs font-medium flex items-center gap-2 shadow-lg whitespace-nowrap ${
+              toastMsg.isError
+                ? 'bg-[#2A1216]/92 border-[#FF453A]/45 text-[#FFD2CF]'
+                : 'bg-[#121626]/92 border-[#64D2FF]/40 text-white'
+            }`}
           >
-            <AlertCircle className="w-4 h-4 text-[#FF6961] shrink-0" />
-            <span>{toastError}</span>
+            {toastMsg.isError && <AlertCircle className="w-4 h-4 text-[#FF6961] shrink-0" />}
+            <span>{toastMsg.text}</span>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Hidden File Input for Images, Videos & Files (max 20 MB) */}
+      {/* Hidden File Input */}
       <input
         type="file"
         ref={fileInputRef}
         onChange={handleFileChange}
-        accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.json,.mp4,.webm,.mov"
+        accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.json,.mp4,.webm,.mov,.mp3,.m4a"
         className="hidden"
       />
 
       {/* 64px Glass Header */}
-      <header className="h-14 sm:h-16 px-3 sm:px-5 shrink-0 glass-header flex items-center justify-between gap-2 z-10 select-none">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="h-14 sm:h-16 px-2.5 sm:px-4 shrink-0 glass-header flex items-center justify-between gap-2 z-20 select-none relative">
+        <div className="flex items-center gap-2.5 min-w-0">
           {onBack && (
             <button
               type="button"
               onClick={onBack}
-              title="Back to Chats"
               aria-label="Back to chats"
-              className="w-9 h-9 -ml-1 rounded-full glass-btn-ghost flex items-center justify-center md:hidden cursor-pointer shrink-0 relative z-20"
+              className="w-9 h-9 -ml-1 rounded-full glass-btn-ghost flex items-center justify-center md:hidden cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-[18px] h-[18px]" />
             </button>
@@ -405,6 +647,10 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
           <div
             className="relative cursor-pointer group/av shrink-0"
             onClick={() => {
+              if (conversation.isGroup) {
+                setGroupInfoOpen(true);
+                return;
+              }
               const participant = registeredUsers.find(
                 (u) =>
                   u.id.toLowerCase() === conversation.participantId.toLowerCase() ||
@@ -420,13 +666,14 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
               };
               onInspectUser?.(participant);
             }}
-            title="Click to view profile card"
           >
             <div
               className="w-10 h-10 rounded-full flex items-center justify-center font-semibold text-sm text-white overflow-hidden glass-avatar-ring group-hover/av:scale-105 transition-transform"
               style={{ backgroundColor: conversation.avatarColor || '#0A84FF' }}
             >
-              {conversation.avatarUrl ? (
+              {conversation.isGroup ? (
+                <Users className="w-5 h-5" />
+              ) : conversation.avatarUrl ? (
                 <img
                   src={conversation.avatarUrl}
                   alt={conversation.participantName}
@@ -436,62 +683,296 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                 initials
               )}
             </div>
-            {isOnline ? (
+            {!conversation.isGroup && (
               <span
-                className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full online-glow border-2 border-[#161622]"
-                title="Online now"
-              />
-            ) : (
-              <span
-                className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-white/35 border-2 border-[#161622]"
-                title="Offline"
+                className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[#161622] ${
+                  isOnline ? 'online-glow' : 'bg-white/35'
+                }`}
               />
             )}
           </div>
 
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-[#F5F5F7] truncate">
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-[15px] sm:text-[16px] font-semibold tracking-[-0.02em] text-[#F5F5F7] truncate">
                 {conversation.participantName}
               </h2>
               {recipientIsCreator && <CreatorBadge size="sm" />}
+              {isChatMuted && <VolumeX className="w-3.5 h-3.5 text-white/45 shrink-0" />}
+              {(conversation.disappearingHours || 0) > 0 && (
+                <Clock className="w-3.5 h-3.5 text-[#64D2FF] shrink-0" />
+              )}
             </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-[#F5F5F7]/65">
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  isOnline ? 'online-glow' : 'bg-white/35'
-                }`}
-              />
-              <span>{isOnline ? 'Online' : 'Offline'}</span>
+            <div className="flex items-center gap-1.5 text-[11px] text-[#F5F5F7]/65 truncate">
+              {activeTypers.length > 0 ? (
+                <span className="text-[#30D158] font-medium animate-pulse">
+                  {activeTypers.join(', ')} typing...
+                </span>
+              ) : conversation.isGroup ? (
+                <span>{conversation.participantIds?.length || 0} members</span>
+              ) : (
+                <>
+                  <span className={`w-1.5 h-1.5 rounded-full ${isOnline ? 'online-glow' : 'bg-white/35'}`} />
+                  <span>{isOnline ? 'Online' : 'Offline'}</span>
+                </>
+              )}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 text-xs text-[#F5F5F7]/65 shrink-0">
-          <Shield className="w-3.5 h-3.5 text-[#64D2FF]" />
-          <span className="hidden sm:inline">Direct Encrypted</span>
+        {/* Action Icons: Call, Video, Search, Menu */}
+        <div className="flex items-center gap-1 shrink-0 relative">
+          <button
+            type="button"
+            onClick={() => setCallState({ open: true, kind: 'voice' })}
+            aria-label="Voice call"
+            title="Voice call"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full glass-btn-ghost flex items-center justify-center cursor-pointer"
+          >
+            <Phone className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setCallState({ open: true, kind: 'video' })}
+            aria-label="Video call"
+            title="Video call"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full glass-btn-ghost flex items-center justify-center cursor-pointer"
+          >
+            <Video className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen((s) => !s);
+              if (searchOpen) setSearchTerm('');
+            }}
+            aria-label="Search messages"
+            title="Search"
+            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center cursor-pointer ${
+              searchOpen ? 'bg-white/15 text-[#64D2FF]' : 'glass-btn-ghost'
+            }`}
+          >
+            <Search className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((m) => !m)}
+            aria-label="Chat options"
+            title="More options"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full glass-btn-ghost flex items-center justify-center cursor-pointer"
+          >
+            <MoreVertical className="w-4 h-4" />
+          </button>
+
+          {/* Dropdown Menu */}
+          <AnimatePresence>
+            {menuOpen && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.92, y: -6 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.94, y: -6 }}
+                className="absolute top-12 right-0 w-52 p-1.5 rounded-[18px] bg-[#161622]/96 backdrop-blur-2xl border border-white/20 shadow-[0_18px_48px_rgba(0,0,0,0.6)] z-40 space-y-0.5 text-xs"
+              >
+                {conversation.isGroup && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGroupInfoOpen(true);
+                      setMenuOpen(false);
+                    }}
+                    className="w-full px-3 py-2 rounded-[12px] hover:bg-white/10 flex items-center gap-2.5 text-white cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5 text-[#64D2FF]" />
+                    <span>Group Info</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMediaGalleryOpen(true);
+                    setMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-[12px] hover:bg-white/10 flex items-center gap-2.5 text-white cursor-pointer"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-[#64D2FF]" />
+                  <span>Shared Media</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStarredOpen(true);
+                    setMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-[12px] hover:bg-white/10 flex items-center gap-2.5 text-white cursor-pointer"
+                >
+                  <Star className="w-3.5 h-3.5 text-[#FFD60A]" />
+                  <span>Starred Messages</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const next = (conversation.disappearingHours || 0) > 0 ? 0 : 24;
+                    await setChatDisappearingMode(conversation.id, next);
+                    showToast(next ? 'Disappearing messages ON (24h)' : 'Disappearing messages OFF');
+                    setMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-[12px] hover:bg-white/10 flex items-center justify-between text-white cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Clock className="w-3.5 h-3.5 text-[#BF5AF2]" />
+                    <span>Disappearing 24h</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-[#64D2FF]">
+                    {(conversation.disappearingHours || 0) > 0 ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWallpaperPickerOpen((p) => !p);
+                    setMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-[12px] hover:bg-white/10 flex items-center gap-2.5 text-white cursor-pointer"
+                >
+                  <Palette className="w-3.5 h-3.5 text-[#30D158]" />
+                  <span>Chat Wallpaper</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toggleMuteChat();
+                    setMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-[12px] hover:bg-white/10 flex items-center gap-2.5 text-white cursor-pointer"
+                >
+                  {isChatMuted ? (
+                    <Volume2 className="w-3.5 h-3.5 text-[#30D158]" />
+                  ) : (
+                    <VolumeX className="w-3.5 h-3.5 text-white/65" />
+                  )}
+                  <span>{isChatMuted ? 'Unmute Chat' : 'Mute Chat'}</span>
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </header>
 
+      {/* Search Bar */}
+      <AnimatePresence>
+        {searchOpen && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="px-4 py-2 border-b border-white/12 bg-black/20 shrink-0 overflow-hidden"
+          >
+            <div className="flex items-center gap-2">
+              <Search className="w-3.5 h-3.5 text-white/50 shrink-0" />
+              <input
+                type="text"
+                autoFocus
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search in conversation..."
+                className="flex-1 bg-transparent text-xs text-white placeholder:text-white/45 focus:outline-hidden"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="text-white/60 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Wallpaper Picker Bar */}
+      <AnimatePresence>
+        {wallpaperPickerOpen && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="px-4 py-2 border-b border-white/12 bg-black/30 flex items-center justify-between gap-2 shrink-0 overflow-x-auto"
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-white/65">Theme:</span>
+              {CHAT_WALLPAPERS.map((w) => (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => selectWallpaper(w.id)}
+                  className={`px-3 py-1 rounded-full text-[11px] font-medium cursor-pointer ${
+                    wallpaperId === w.id ? 'glass-btn-primary' : 'glass-btn-secondary'
+                  }`}
+                >
+                  {w.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setWallpaperPickerOpen(false)}
+              className="text-white/60 hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Pinned Message Banner */}
+      {conversation.pinnedMessageId && (
+        <div
+          onClick={() => jumpToMessage(conversation.pinnedMessageId!)}
+          className="px-4 py-2 bg-[#0A84FF]/14 backdrop-blur-md border-b border-[#64D2FF]/25 flex items-center justify-between gap-2 cursor-pointer shrink-0 hover:bg-[#0A84FF]/20 transition-colors"
+        >
+          <div className="flex items-center gap-2 min-w-0 text-xs">
+            <Pin className="w-3.5 h-3.5 text-[#64D2FF] shrink-0" />
+            <span className="font-semibold text-[#64D2FF] shrink-0">
+              {conversation.pinnedMessageSender || 'Pinned'}:
+            </span>
+            <span className="text-white/85 truncate">{conversation.pinnedMessageText}</span>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setChatPinnedMessage(conversation.id, null);
+            }}
+            aria-label="Unpin message"
+            className="text-white/55 hover:text-white cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Messages */}
       <div
-        onClick={() => setActiveActionMsgId(null)}
+        onClick={() => {
+          setActiveActionMsgId(null);
+          setMenuOpen(false);
+        }}
         className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4 sm:py-5 space-y-3"
       >
-        <div className="flex items-center justify-center my-3">
+        <div className="flex items-center justify-center my-2">
           <span className="px-3.5 py-1 rounded-full text-[11px] font-medium text-[#F5F5F7]/65 glass-pill select-none">
-            Direct Line · {conversation.participantName}
+            {conversation.isGroup ? `Group · ${conversation.participantName}` : `Direct · ${conversation.participantName}`}
+            {(conversation.disappearingHours || 0) > 0 && ' · 24h auto-delete'}
           </span>
         </div>
 
-        {messages.map((msg, index) => {
+        {visibleMessages.map((msg, index) => {
           const isMine = msg.senderId === currentUser.id || msg.senderName === currentUser.username;
           const parsedDate = new Date(msg.createdAt);
           const formattedTime = !isNaN(parsedDate.getTime())
-            ? parsedDate.toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              })
+            ? parsedDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             : '';
 
           const canDelete = Boolean(
@@ -501,12 +982,20 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
           const readers = getMessageReaders(msg, registeredUsers);
           const isPressing = pressingMsgId === msg.id;
           const isSeen = readers.length > 0;
+          const isStarred =
+            Array.isArray(msg.starredBy) &&
+            msg.starredBy.map((u) => u.toLowerCase()).includes(userKey);
+          const isPinned = conversation.pinnedMessageId === msg.id;
+          const isHighlighted = highlightedMsgId === msg.id;
 
           return (
             <motion.div
               key={msg.id || index}
-              initial={{ opacity: 0, y: 12, scale: 0.92, filter: 'blur(6px)' }}
-              animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+              ref={(el) => {
+                if (msg.id) msgRefs.current[msg.id] = el;
+              }}
+              initial={{ opacity: 0, y: 10, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ type: 'spring', stiffness: 400, damping: 28, mass: 0.8 }}
               onPointerEnter={(e) => {
                 if (e.pointerType === 'mouse') setHoveredMsgId(msg.id);
@@ -517,16 +1006,28 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                 }
                 clearLongPress();
               }}
-              className={`relative flex flex-col ${isMine ? 'items-end' : 'items-start'} space-y-1`}
+              className={`relative flex flex-col ${isMine ? 'items-end' : 'items-start'} space-y-1 transition-all ${
+                isHighlighted ? 'ring-2 ring-[#64D2FF]/75 rounded-[22px] p-1 bg-[#0A84FF]/10' : ''
+              }`}
             >
+              {/* Sender label for group chats */}
+              {conversation.isGroup && !isMine && (
+                <span
+                  className="text-[11px] font-semibold px-2"
+                  style={{ color: msg.senderAvatarColor || '#64D2FF' }}
+                >
+                  {msg.senderName}
+                </span>
+              )}
+
               <div
                 className={`relative flex flex-col ${
                   isMine ? 'items-end' : 'items-start'
-                } max-w-[88%] sm:max-w-[78%] md:max-w-md`}
+                } max-w-[90%] sm:max-w-[78%] md:max-w-md`}
               >
-                {/* Floating Instagram-style Reaction + Info + Copy + Delete Bar */}
+                {/* Floating Action Bar */}
                 <div
-                  className={`absolute -top-10 z-30 ${
+                  className={`absolute -top-11 z-30 ${
                     isMine ? 'right-0' : 'left-0'
                   } ${showActionBar ? 'pointer-events-auto' : 'pointer-events-none'}`}
                 >
@@ -536,8 +1037,35 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                     isMine={isMine}
                     canDelete={canDelete}
                     isCopied={copiedMsgId === msg.id}
+                    isStarred={isStarred}
+                    isPinned={isPinned}
                     visible={showActionBar}
                     onReact={(emoji) => onToggleReaction?.(msg.id, emoji)}
+                    onReply={() => {
+                      setEditingMsg(null);
+                      setReplyingTo(msg);
+                    }}
+                    onEdit={() => {
+                      setReplyingTo(null);
+                      setEditingMsg(msg);
+                      setInputText(msg.text);
+                    }}
+                    onForward={() => setForwardMsg(msg)}
+                    onToggleStar={() =>
+                      toggleStarDirectMessage(conversation.id, msg.id, currentUser.username, isStarred)
+                    }
+                    onTogglePin={() =>
+                      setChatPinnedMessage(
+                        conversation.id,
+                        isPinned
+                          ? null
+                          : {
+                              id: msg.id,
+                              text: msg.text || msg.sticker || msg.fileName || 'Attachment',
+                              senderName: msg.senderName,
+                            }
+                      )
+                    }
                     onCopy={() => handleCopyMessage(msg)}
                     onDelete={() => onDeleteMessage?.(msg.id)}
                     onShowInfo={() => setInfoMsgId(msg.id)}
@@ -548,7 +1076,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                   />
                 </div>
 
-                {msg.sticker && !msg.text ? (
+                {msg.sticker && !msg.text && !msg.replyToId ? (
                   <div
                     onPointerDown={(e) => handleMessagePointerDown(e, msg.id)}
                     onPointerMove={handleMessagePointerMove}
@@ -563,44 +1091,12 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                       isMine ? 'items-end' : 'items-start'
                     } ${isPressing || activeActionMsgId === msg.id ? 'scale-[1.04]' : ''}`}
                   >
-                    <MessageAttachment message={msg} isMine={isMine} />
-                    <AnimatePresence>
-                      {heartBurstMsgId === msg.id && (
-                        <motion.span
-                          initial={{ opacity: 0, scale: 0.25, rotate: -14 }}
-                          animate={{ opacity: 1, scale: 1.45, rotate: 0 }}
-                          exit={{ opacity: 0, scale: 2, y: -14 }}
-                          transition={{ type: 'spring', stiffness: 460, damping: 18 }}
-                          className="absolute inset-0 flex items-center justify-center text-4xl pointer-events-none drop-shadow-[0_6px_22px_rgba(255,55,95,0.85)]"
-                        >
-                          ❤️
-                        </motion.span>
-                      )}
-                    </AnimatePresence>
+                    <MessageAttachment message={msg} isMine={isMine} onJumpToPost={onJumpToPost} />
                     <div className="flex items-center gap-1.5 mt-1 px-1.5 text-[11px] text-[#F5F5F7]/60">
+                      {isStarred && <Star className="w-3 h-3 text-[#FFD60A] fill-current" />}
                       <span>{formattedTime}</span>
                       {isMine && (
-                        <button
-                          type="button"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setInfoMsgId(msg.id);
-                          }}
-                          className="inline-flex items-center gap-1 hover:text-[#64D2FF] transition-colors cursor-pointer"
-                          title="View read status"
-                        >
-                          <CheckCheck
-                            className={`w-3.5 h-3.5 ${
-                              isSeen ? 'text-[#64D2FF]' : 'text-white/45'
-                            }`}
-                          />
-                          {isSeen && (
-                            <span className="text-[10px] font-medium text-[#64D2FF]">
-                              Seen
-                            </span>
-                          )}
-                        </button>
+                        <CheckCheck className={`w-3.5 h-3.5 ${isSeen ? 'text-[#64D2FF]' : 'text-white/45'}`} />
                       )}
                     </div>
                   </div>
@@ -619,7 +1115,32 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                       isMine ? 'bubble-mine' : 'bubble-other'
                     } ${isPressing || activeActionMsgId === msg.id ? 'bubble-holding' : ''}`}
                   >
-                    <MessageAttachment message={msg} isMine={isMine} />
+                    {msg.forwarded && (
+                      <div className="flex items-center gap-1 text-[10px] italic text-white/65 mb-1">
+                        <Forward className="w-3 h-3" />
+                        <span>Forwarded</span>
+                      </div>
+                    )}
+
+                    {/* Quoted Reply Block */}
+                    {msg.replyToId && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          jumpToMessage(msg.replyToId!);
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="w-full text-left mb-1.5 px-2.5 py-1.5 rounded-[10px] bg-black/22 border-l-2 border-[#64D2FF] text-[11px] cursor-pointer hover:bg-black/30"
+                      >
+                        <span className="font-semibold text-[#64D2FF] block">
+                          {msg.replyToSender || 'Message'}
+                        </span>
+                        <span className="text-white/75 line-clamp-1">{msg.replyToText}</span>
+                      </button>
+                    )}
+
+                    <MessageAttachment message={msg} isMine={isMine} onJumpToPost={onJumpToPost} />
 
                     {msg.text && (
                       <p className="text-[15px] font-normal leading-relaxed whitespace-pre-wrap">
@@ -646,6 +1167,9 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                         isMine ? 'text-white/75' : 'text-[#F5F5F7]/60'
                       }`}
                     >
+                      {isPinned && <Pin className="w-3 h-3 text-[#64D2FF]" />}
+                      {isStarred && <Star className="w-3 h-3 text-[#FFD60A] fill-current" />}
+                      {msg.edited && <span className="italic opacity-75">edited</span>}
                       <span>{formattedTime}</span>
                       {isMine && (
                         <button
@@ -655,18 +1179,14 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                             e.stopPropagation();
                             setInfoMsgId(msg.id);
                           }}
-                          className="inline-flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 hover:text-white cursor-pointer"
                           title="View read status"
                         >
                           <CheckCheck
-                            className={`w-3.5 h-3.5 ${
-                              isSeen ? 'text-[#64D2FF]' : 'text-white/55'
-                            }`}
+                            className={`w-3.5 h-3.5 ${isSeen ? 'text-[#64D2FF]' : 'text-white/55'}`}
                           />
-                          {isSeen && (
-                            <span className="text-[10px] font-medium text-white/95">
-                              Seen
-                            </span>
+                          {isSeen && !conversation.isGroup && (
+                            <span className="text-[10px] font-medium text-white/95">Seen</span>
                           )}
                         </button>
                       )}
@@ -687,45 +1207,71 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Read Receipts Info Modal */}
-      <MessageReadInfoModal
-        message={infoMsgId ? messages.find((m) => m.id === infoMsgId) || null : null}
-        registeredUsers={registeredUsers}
-        isDirectChat
-        directRecipientName={conversation.participantName}
-        onClose={() => setInfoMsgId(null)}
-      />
-
       {/* Upload Error Notice */}
       {uploadError && (
-        <div className="px-4 sm:px-6 pb-2">
-          <div className="px-3.5 py-2.5 rounded-[16px] bg-[#FF453A]/15 backdrop-blur-md border border-[#FF453A]/35 text-[#FFD2CF] text-xs flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 text-[#FF6961] shrink-0" />
-              <span className="truncate">{uploadError}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setUploadError(null)}
-              className="p-1 text-[#FFD2CF]/80 hover:text-white cursor-pointer"
-            >
+        <div className="px-4 pb-2">
+          <div className="px-3.5 py-2 rounded-[14px] bg-[#FF453A]/18 border border-[#FF453A]/35 text-[#FFD2CF] text-xs flex items-center justify-between gap-2">
+            <span className="truncate">{uploadError}</span>
+            <button type="button" onClick={() => setUploadError(null)} className="cursor-pointer">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       )}
 
-      {/* Media Upload Preview bar + Progress Bar */}
+      {/* Reply / Edit Banner */}
+      <AnimatePresence>
+        {(replyingTo || editingMsg) && (
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 6 }}
+            className="px-3 sm:px-4 pb-1.5"
+          >
+            <div className="px-3.5 py-2 rounded-[14px] glass-panel border-l-2 border-[#64D2FF] flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                {editingMsg ? (
+                  <Pencil className="w-3.5 h-3.5 text-[#FFD60A] shrink-0" />
+                ) : (
+                  <Reply className="w-3.5 h-3.5 text-[#64D2FF] shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <span className="font-semibold text-[#64D2FF] block text-[11px]">
+                    {editingMsg ? 'Editing message' : `Replying to ${replyingTo?.senderName}`}
+                  </span>
+                  <span className="text-white/70 truncate block">
+                    {editingMsg
+                      ? editingMsg.text
+                      : replyingTo?.text || replyingTo?.sticker || replyingTo?.fileName || 'Attachment'}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setReplyingTo(null);
+                  setEditingMsg(null);
+                  if (editingMsg) setInputText('');
+                }}
+                className="text-white/60 hover:text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Media Upload Preview bar */}
       <AnimatePresence>
         {selectedFile && (
           <motion.div
-            initial={{ opacity: 0, y: 8, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-            className="px-4 sm:px-6 pb-2"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 6 }}
+            className="px-3 sm:px-4 pb-2"
           >
-            <div className="p-2.5 rounded-[18px] glass-panel space-y-2 text-xs text-[#F5F5F7]">
+            <div className="p-2.5 rounded-[18px] glass-panel space-y-2 text-xs">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   {selectedMediaType === 'image' && selectedImagePreview ? (
@@ -736,12 +1282,8 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                     />
                   ) : selectedMediaType === 'video' && selectedImagePreview ? (
                     <div className="relative w-10 h-10 rounded-[12px] overflow-hidden border border-white/20 bg-black shrink-0 flex items-center justify-center">
-                      <video
-                        src={selectedImagePreview}
-                        className="w-full h-full object-cover opacity-80"
-                        muted
-                      />
-                      <Film className="w-4 h-4 text-white absolute drop-shadow" />
+                      <video src={selectedImagePreview} className="w-full h-full object-cover opacity-80" muted />
+                      <Film className="w-4 h-4 text-white absolute" />
                     </div>
                   ) : (
                     <div className="w-10 h-10 rounded-[12px] bg-white/12 border border-white/20 flex items-center justify-center shrink-0">
@@ -749,8 +1291,8 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                     </div>
                   )}
                   <div className="min-w-0">
-                    <p className="font-medium text-xs text-[#F5F5F7] truncate">{selectedFile.name}</p>
-                    <p className="text-[11px] text-[#F5F5F7]/60 tabular-nums">
+                    <p className="font-medium text-white truncate">{selectedFile.name}</p>
+                    <p className="text-[11px] text-white/60 tabular-nums">
                       {formatFileSize(selectedFile.size)}
                       {isUploadingFile ? ` · Uploading ${uploadProgress}%` : ''}
                     </p>
@@ -760,18 +1302,16 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                   type="button"
                   disabled={isUploadingFile}
                   onClick={clearSelectedFile}
-                  className="px-3 py-1 rounded-full glass-btn-ghost cursor-pointer text-xs shrink-0 disabled:opacity-40 disabled:pointer-events-none"
+                  className="px-3 py-1 rounded-full glass-btn-ghost cursor-pointer text-xs disabled:opacity-40"
                 >
                   Cancel
                 </button>
               </div>
               {isUploadingFile && (
                 <div className="w-full h-1.5 rounded-full bg-white/12 overflow-hidden">
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${Math.max(6, uploadProgress)}%` }}
-                    transition={{ ease: 'easeOut', duration: 0.2 }}
-                    className="h-full rounded-full bg-gradient-to-r from-[#64D2FF] via-[#0A84FF] to-[#5E5CE6]"
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#64D2FF] via-[#0A84FF] to-[#5E5CE6] transition-all"
+                    style={{ width: `${Math.max(6, uploadProgress)}%` }}
                   />
                 </div>
               )}
@@ -780,22 +1320,17 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Spam Ban Error Notice */}
+      {/* Spam Notice */}
       {isMuted && (
-        <div className="px-4 sm:px-6 pb-2">
-          <div className="px-4 py-3 rounded-[18px] bg-[#FF453A]/18 backdrop-blur-md border border-[#FF453A]/40 text-[#FFD2CF] text-xs font-medium flex items-center justify-between animate-pulse shadow-lg">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-[#FF6961] shrink-0" />
-              <span>Spam detected. Muted for 60s.</span>
-            </div>
-            <span className="font-mono text-white font-semibold tabular-nums">
-              {muteRemainingSeconds}s remaining
-            </span>
+        <div className="px-4 pb-2">
+          <div className="px-4 py-2.5 rounded-[16px] bg-[#FF453A]/18 border border-[#FF453A]/40 text-[#FFD2CF] text-xs flex items-center justify-between">
+            <span>Slow down — muted briefly.</span>
+            <span className="font-mono font-semibold">{muteRemainingSeconds}s</span>
           </div>
         </div>
       )}
 
-      {/* Floating Glass Pill Input Bar (56px height) */}
+      {/* Input Bar */}
       <div className="px-2.5 sm:px-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:pb-3.5 pt-1.5 shrink-0">
         <form
           onSubmit={handleSend}
@@ -810,65 +1345,166 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
             />
           )}
 
-          {/* Ghost Glass Sticker Picker Button */}
-          <button
-            type="button"
-            disabled={isMuted}
-            onClick={() => setShowStickerPicker((prev) => !prev)}
-            title="Send sticker"
-            className={`w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 disabled:opacity-40 disabled:pointer-events-none ${
-              showStickerPicker
-                ? 'text-[#64D2FF] bg-white/14 border border-white/22'
-                : 'glass-btn-ghost'
-            }`}
-          >
-            <Smile className="w-[18px] h-[18px]" />
-          </button>
+          {recordingVoice ? (
+            <VoiceNoteRecorder
+              onSendVoiceNote={handleSendVoiceNote}
+              onCancel={() => setRecordingVoice(false)}
+            />
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={isMuted}
+                onClick={() => setShowStickerPicker((prev) => !prev)}
+                title="Send sticker"
+                className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-40 ${
+                  showStickerPicker
+                    ? 'text-[#64D2FF] bg-white/14 border border-white/22'
+                    : 'glass-btn-ghost'
+                }`}
+              >
+                <Smile className="w-[18px] h-[18px]" />
+              </button>
 
-          {/* Ghost Glass Attachment Button for images, videos & files */}
-          <button
-            type="button"
-            disabled={isMuted || isUploadingFile}
-            onClick={() => fileInputRef.current?.click()}
-            title="Attach image, video, or file"
-            aria-label="Attach image, video, or file"
-            className="w-9 h-9 rounded-full glass-btn-ghost flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-40 disabled:pointer-events-none"
-          >
-            {isUploadingFile ? (
-              <Loader2 className="w-[18px] h-[18px] animate-spin text-[#64D2FF]" />
-            ) : (
-              <Paperclip className="w-[18px] h-[18px]" />
-            )}
-          </button>
+              <button
+                type="button"
+                disabled={isMuted || isUploadingFile}
+                onClick={() => fileInputRef.current?.click()}
+                title="Attach image, video, audio, or file"
+                aria-label="Attach media"
+                className="w-9 h-9 rounded-full glass-btn-ghost flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-40"
+              >
+                {isUploadingFile ? (
+                  <Loader2 className="w-[18px] h-[18px] animate-spin text-[#64D2FF]" />
+                ) : (
+                  <Paperclip className="w-[18px] h-[18px]" />
+                )}
+              </button>
 
-          <input
-            type="text"
-            disabled={isMuted}
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            placeholder={
-              isMuted
-                ? `Muted for ${muteRemainingSeconds}s...`
-                : `Message ${conversation.participantName}...`
-            }
-            className="flex-1 bg-transparent px-2 py-2 text-[15px] text-[#F5F5F7] placeholder:text-[#F5F5F7]/45 focus:outline-hidden disabled:cursor-not-allowed min-w-0"
-          />
+              <input
+                type="text"
+                disabled={isMuted}
+                value={inputText}
+                onChange={(e) => {
+                  setInputText(e.target.value);
+                  notifyTyping(e.target.value);
+                }}
+                placeholder={
+                  editingMsg
+                    ? 'Edit your message...'
+                    : isMuted
+                    ? `Muted for ${muteRemainingSeconds}s...`
+                    : `Message ${conversation.participantName}...`
+                }
+                className="flex-1 bg-transparent px-2 py-2 text-[15px] text-[#F5F5F7] placeholder:text-[#F5F5F7]/45 focus:outline-hidden min-w-0"
+              />
 
-          {/* 36px Circular Accent Gradient Send Button */}
-          <button
-            type="submit"
-            disabled={isMuted || isUploadingFile || (!inputText.trim() && !selectedFile)}
-            className="w-9 h-9 rounded-full glass-btn-primary active:scale-90 transition-transform cursor-pointer disabled:opacity-40 disabled:pointer-events-none shrink-0 flex items-center justify-center"
-            aria-label="Send message"
-          >
-            {isUploadingFile ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Send className="w-4 h-4" />
-            )}
-          </button>
+              {inputText.trim() || selectedFile || editingMsg ? (
+                <button
+                  type="submit"
+                  disabled={isMuted || isUploadingFile || (!inputText.trim() && !selectedFile)}
+                  className="w-9 h-9 rounded-full glass-btn-primary active:scale-90 transition-transform cursor-pointer disabled:opacity-40 shrink-0 flex items-center justify-center"
+                  aria-label="Send message"
+                >
+                  {isUploadingFile ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Send className="w-4 h-4" />
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isMuted || isUploadingFile}
+                  onClick={() => setRecordingVoice(true)}
+                  aria-label="Record voice note"
+                  title="Record voice note"
+                  className="w-9 h-9 rounded-full glass-btn-primary active:scale-90 transition-transform cursor-pointer shrink-0 flex items-center justify-center"
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
+              )}
+            </>
+          )}
         </form>
       </div>
+
+      {/* Modals */}
+      <MessageReadInfoModal
+        message={infoMsgId ? messages.find((m) => m.id === infoMsgId) || null : null}
+        registeredUsers={registeredUsers}
+        isDirectChat={!conversation.isGroup}
+        directRecipientName={conversation.participantName}
+        onClose={() => setInfoMsgId(null)}
+      />
+
+      <ForwardMessageModal
+        message={forwardMsg}
+        conversations={allConversations.filter((c) => c.id !== conversation.id)}
+        onClose={() => setForwardMsg(null)}
+        onForwardToChat={(targetChatId) => {
+          if (forwardMsg && onForwardMessage) {
+            onForwardMessage(targetChatId, forwardMsg);
+            showToast('Message forwarded');
+          }
+        }}
+      />
+
+      <ChatMediaGalleryModal
+        open={mediaGalleryOpen}
+        messages={messages}
+        onClose={() => setMediaGalleryOpen(false)}
+      />
+
+      <StarredMessagesModal
+        open={starredOpen}
+        messages={messages}
+        currentUsername={currentUser.username}
+        onClose={() => setStarredOpen(false)}
+        onJumpToMessage={jumpToMessage}
+      />
+
+      {conversation.isGroup && (
+        <GroupInfoModal
+          open={groupInfoOpen}
+          conversation={conversation}
+          currentUser={currentUser}
+          registeredUsers={registeredUsers}
+          onClose={() => setGroupInfoOpen(false)}
+          onRenameGroup={async (newName) => {
+            await updateGroupChatDetails(conversation.id, newName);
+            showToast('Group renamed');
+          }}
+          onAddMember={async (member) => {
+            await addGroupMember(conversation.id, member);
+            showToast(`Added ${member.username}`);
+          }}
+          onRemoveMember={async (memberId) => {
+            await removeGroupMember(conversation.id, memberId);
+            showToast('Member removed');
+          }}
+          onLeaveGroup={async () => {
+            await removeGroupMember(conversation.id, currentUser.id);
+            onBack?.();
+          }}
+        />
+      )}
+
+      <CallOverlayModal
+        open={callState.open}
+        kind={callState.kind}
+        peerName={conversation.participantName}
+        peerAvatarUrl={conversation.avatarUrl}
+        peerColor={conversation.avatarColor || '#0A84FF'}
+        onEndCall={(durationSec) => {
+          setCallState((s) => ({ ...s, open: false }));
+          onSendMessage('', {
+            type: 'call',
+            callKind: callState.kind,
+            duration: durationSec,
+          });
+        }}
+      />
     </div>
   );
 };

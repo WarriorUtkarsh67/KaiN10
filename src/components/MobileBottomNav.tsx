@@ -1,18 +1,20 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { MessageSquare, User } from 'lucide-react';
+import { MessageSquare, User, LayoutGrid, CircleDashed } from 'lucide-react';
 import { AppTab } from '../types';
 
 interface MobileBottomNavProps {
   currentTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
   unreadCountTotal: number;
+  unseenStoriesCount?: number;
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   currentTab,
   onSelectTab,
   unreadCountTotal,
+  unseenStoriesCount = 0,
 }) => {
   const tabs: { id: AppTab; label: string; icon: React.ReactNode }[] = [
     {
@@ -32,6 +34,23 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             </motion.span>
           ) : (
             <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full online-glow" />
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'feed',
+      label: 'Feed',
+      icon: <LayoutGrid className="w-5 h-5" />,
+    },
+    {
+      id: 'stories',
+      label: 'Stories',
+      icon: (
+        <div className="relative">
+          <CircleDashed className="w-5 h-5" />
+          {unseenStoriesCount > 0 && (
+            <span className="absolute -top-0.5 -right-1 w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-[#FF375F] to-[#BF5AF2] border border-[#12121A]" />
           )}
         </div>
       ),

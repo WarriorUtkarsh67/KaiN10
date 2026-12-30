@@ -8,9 +8,20 @@ import {
   UserPlus,
   Check,
   Inbox,
+  Pin,
+  VolumeX,
 } from 'lucide-react';
-import { DirectConversation, UserProfile, FriendRequest, isCreator, isUserTrulyOnline } from '../types';
+import {
+  DirectConversation,
+  UserProfile,
+  FriendRequest,
+  StoryItem,
+  isCreator,
+  isUserTrulyOnline,
+} from '../types';
 import { CreatorBadge } from './CreatorBadge';
+import { StoriesStrip, CreateStoryModal, StoryViewerModal, StoryGroup } from './StoriesView';
+import { CreateGroupModal } from './ChatModals';
 import {
   sendFriendRequest,
   acceptFriendRequest,
@@ -23,8 +34,11 @@ interface ChatsTabProps {
   currentUser: UserProfile;
   activeChatId: string | null;
   incomingRequests: FriendRequest[];
+  stories?: StoryItem[];
   onSelectChat: (chatId: string) => void;
   onStartChatWithUser: (targetUser: UserProfile) => void;
+  onCreateGroup?: (name: string, color: string, members: UserProfile[]) => Promise<void>;
+  onReplyToStory?: (story: StoryItem, text: string) => Promise<void>;
   sentRequests?: string[];
   onAddFriend?: (targetUsername: string) => void;
   onInspectUser?: (user: UserProfile) => void;
@@ -36,17 +50,24 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
   currentUser,
   activeChatId,
   incomingRequests,
+  stories = [],
   onSelectChat,
   onStartChatWithUser,
+  onCreateGroup,
+  onReplyToStory,
   sentRequests = [],
   onAddFriend,
   onInspectUser,
 }) => {
   const [activeSubView, setActiveSubView] = useState<'chats' | 'find' | 'requests'>('chats');
+  const [chatFilter, setChatFilter] = useState<'all' | 'direct' | 'groups'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [friendSearchQuery, setFriendSearchQuery] = useState('');
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [createStoryOpen, setCreateStoryOpen] = useState(false);
+  const [activeStoryGroup, setActiveStoryGroup] = useState<StoryGroup | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -61,20 +82,21 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
     noticeTimerRef.current = window.setTimeout(() => setActionNotice(null), 3500);
   };
 
-  // Filter conversations
-  const filteredConversations = conversations.filter((c) =>
-    c.participantName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    c.lastMessageText.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredConversations = conversations.filter((c) => {
+    if (chatFilter === 'direct' && c.isGroup) return false;
+    if (chatFilter === 'groups' && !c.isGroup) return false;
+    return (
+      c.participantName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      c.lastMessageText.toLowerCase().includes(searchQuery.toLowerCase())
+    );
+  });
 
-  // Search users in Firestore directory for Find Friends
   const searchResults = registeredUsers.filter((u) => {
     if (u.username.toLowerCase() === currentUser.username.toLowerCase()) return false;
     if (!friendSearchQuery.trim()) return true;
     return u.username.toLowerCase().includes(friendSearchQuery.toLowerCase().trim());
   });
 
-  // Handle sending friend request
   const handleSendRequest = async (targetUsername: string) => {
     setProcessingId(targetUsername);
     if (onAddFriend) onAddFriend(targetUsername);
@@ -88,7 +110,6 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
     }
   };
 
-  // Handle accepting friend request
   const handleAccept = async (req: FriendRequest) => {
     setProcessingId(req.id);
     try {
@@ -101,7 +122,6 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
     }
   };
 
-  // Handle declining friend request
   const handleDecline = async (req: FriendRequest) => {
     setProcessingId(req.id);
     try {
@@ -114,7 +134,6 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
     }
   };
 
-  // Friends list helper
   const isFriend = (username: string) => {
     const list = currentUser.friends || [];
     return list.map((f) => f.toLowerCase()).includes(username.toLowerCase());
@@ -122,31 +141,25 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
 
   return (
     <div className="flex flex-col h-full w-full text-[#F5F5F7] relative overflow-hidden">
-      {/* Header with Segmented Glass Pill Navigation */}
+      {/* Header */}
       <header className="h-16 px-3.5 shrink-0 border-b border-white/12 flex items-center justify-center select-none">
         <div className="w-full grid grid-cols-3 gap-1 p-1 rounded-full bg-black/25 border border-white/14">
           <button
             type="button"
             onClick={() => setActiveSubView('chats')}
-            title="Active Chats"
             className={`py-1.5 px-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-              activeSubView === 'chats'
-                ? 'glass-btn-primary'
-                : 'text-[#F5F5F7]/65 hover:text-white'
+              activeSubView === 'chats' ? 'glass-btn-primary' : 'text-[#F5F5F7]/65 hover:text-white'
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5" />
-            <span>DMs</span>
+            <span>Chats</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveSubView('find')}
-            title="Find Friends"
             className={`py-1.5 px-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-              activeSubView === 'find'
-                ? 'glass-btn-primary'
-                : 'text-[#F5F5F7]/65 hover:text-white'
+              activeSubView === 'find' ? 'glass-btn-primary' : 'text-[#F5F5F7]/65 hover:text-white'
             }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
@@ -156,11 +169,8 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
           <button
             type="button"
             onClick={() => setActiveSubView('requests')}
-            title="Friend Requests Inbox"
             className={`relative py-1.5 px-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-              activeSubView === 'requests'
-                ? 'glass-btn-primary'
-                : 'text-[#F5F5F7]/65 hover:text-white'
+              activeSubView === 'requests' ? 'glass-btn-primary' : 'text-[#F5F5F7]/65 hover:text-white'
             }`}
           >
             <Inbox className="w-3.5 h-3.5" />
@@ -172,53 +182,97 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
         </div>
       </header>
 
-      {/* Floating Action Notice Toast */}
+      {/* Action Notice */}
       {actionNotice && (
         <div className="px-3.5 pt-2.5">
           <div className="px-3 py-2 rounded-2xl bg-[#0A84FF]/20 border border-[#0A84FF]/35 text-[#F5F5F7] text-xs font-medium flex items-center justify-between gap-2">
             <span className="truncate">{actionNotice}</span>
-            <button
-              onClick={() => setActionNotice(null)}
-              className="p-0.5 text-[#F5F5F7]/65 hover:text-white cursor-pointer"
-            >
+            <button onClick={() => setActionNotice(null)} className="p-0.5 text-[#F5F5F7]/65 hover:text-white cursor-pointer">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       )}
 
-      {/* ===================== SUBVIEW 1: DIRECT MESSAGES ===================== */}
+      {/* SUBVIEW 1: CHATS + GROUPS + STORIES STRIP */}
       {activeSubView === 'chats' && (
         <div className="flex-1 flex flex-col overflow-hidden">
-          <div className="px-3.5 py-3 shrink-0">
-            <div className="relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#F5F5F7]/50" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search direct messages..."
-                className="w-full pl-9 pr-4 py-2 text-xs rounded-full glass-field placeholder:text-[#F5F5F7]/45"
-              />
+          <StoriesStrip
+            stories={stories}
+            currentUser={currentUser}
+            onAddStory={() => setCreateStoryOpen(true)}
+            onOpenGroup={(g) => setActiveStoryGroup(g)}
+          />
+
+          <div className="px-3.5 py-2.5 space-y-2 shrink-0">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#F5F5F7]/50" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search chats..."
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-full glass-field placeholder:text-[#F5F5F7]/45"
+                />
+              </div>
+              {onCreateGroup && (
+                <button
+                  type="button"
+                  onClick={() => setCreateGroupOpen(true)}
+                  title="New group chat"
+                  aria-label="New group chat"
+                  className="h-8 px-2.5 rounded-full glass-btn-secondary flex items-center gap-1 text-[11px] font-semibold text-[#64D2FF] cursor-pointer shrink-0"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Group</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {(['all', 'direct', 'groups'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setChatFilter(f)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold capitalize cursor-pointer transition-colors ${
+                    chatFilter === f
+                      ? 'bg-white/18 text-white border border-white/25'
+                      : 'text-white/55 hover:text-white hover:bg-white/8 border border-transparent'
+                  }`}
+                >
+                  {f}
+                </button>
+              ))}
             </div>
           </div>
 
           <div className="flex-1 overflow-y-auto px-3 py-1 space-y-1.5">
             {filteredConversations.length === 0 ? (
-              <div className="py-16 text-center text-xs text-[#F5F5F7]/55 space-y-3 px-4">
+              <div className="py-12 text-center text-xs text-[#F5F5F7]/55 space-y-3 px-4">
                 <MessageSquare className="w-8 h-8 text-[#F5F5F7]/35 mx-auto" />
-                <p className="font-semibold text-[#F5F5F7]/80">No active direct messages yet.</p>
-                <p className="text-[11px] leading-relaxed max-w-xs mx-auto">
-                  Start a conversation with a friend from Find.
+                <p className="font-semibold text-[#F5F5F7]/80">
+                  {chatFilter === 'groups' ? 'No group chats yet.' : 'No active chats yet.'}
                 </p>
-                <div className="pt-2 flex justify-center">
-                  <button
-                    onClick={() => setActiveSubView('find')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 glass-btn-primary text-xs font-semibold cursor-pointer"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>Find Friends</span>
-                  </button>
+                <div className="pt-1 flex justify-center gap-2 flex-wrap">
+                  {chatFilter === 'groups' && onCreateGroup ? (
+                    <button
+                      onClick={() => setCreateGroupOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 glass-btn-primary text-xs font-semibold cursor-pointer"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>Create Group</span>
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => setActiveSubView('find')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 glass-btn-primary text-xs font-semibold cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Find Friends</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ) : (
@@ -228,21 +282,38 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                   .split(' ')
                   .map((n) => n[0])
                   .join('')
+                  .slice(0, 2)
                   .toUpperCase();
 
-                const participantProfile = registeredUsers.find(
-                  (u) =>
-                    u.id.toLowerCase() === chat.participantId.toLowerCase() ||
-                    u.username.toLowerCase() === chat.participantName.toLowerCase()
-                );
-                const isOnline = isUserTrulyOnline(participantProfile, currentUser.username);
+                const participantProfile = !chat.isGroup
+                  ? registeredUsers.find(
+                      (u) =>
+                        u.id.toLowerCase() === chat.participantId.toLowerCase() ||
+                        u.username.toLowerCase() === chat.participantName.toLowerCase()
+                    )
+                  : undefined;
+                const isOnline = !chat.isGroup && isUserTrulyOnline(participantProfile, currentUser.username);
+
+                let muted = false;
+                try {
+                  muted = localStorage.getItem(`kai_mute_${chat.id}`) === '1';
+                } catch {}
+
+                const typingNames = Object.entries(chat.typingBy || {})
+                  .filter(([k, ts]) => {
+                    if (k.toLowerCase() === currentUser.username.toLowerCase()) return false;
+                    if (k.toLowerCase() === currentUser.id.toLowerCase()) return false;
+                    const ms = new Date(String(ts)).getTime();
+                    return !isNaN(ms) && Date.now() - ms < 8000;
+                  })
+                  .map(([k]) => k);
 
                 return (
                   <motion.div
                     key={chat.id}
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: Math.min(idx * 0.04, 0.35), duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ delay: Math.min(idx * 0.035, 0.3), duration: 0.22 }}
                     onClick={() => onSelectChat(chat.id)}
                     className={`h-16 px-3 rounded-[18px] transition-all cursor-pointer flex items-center gap-3 select-none ${
                       isSelected
@@ -255,7 +326,9 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                         className="w-10 h-10 rounded-full flex items-center justify-center font-semibold text-xs text-white overflow-hidden glass-avatar-ring"
                         style={{ backgroundColor: chat.avatarColor || '#0A84FF' }}
                       >
-                        {chat.avatarUrl || participantProfile?.avatarUrl ? (
+                        {chat.isGroup ? (
+                          <Users className="w-4 h-4" />
+                        ) : chat.avatarUrl || participantProfile?.avatarUrl ? (
                           <img
                             src={chat.avatarUrl || participantProfile?.avatarUrl}
                             alt={chat.participantName}
@@ -265,10 +338,12 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                           initials
                         )}
                       </div>
-                      {isOnline ? (
-                        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full online-glow border-2 border-[#161622]" />
-                      ) : (
-                        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-white/35 border-2 border-[#161622]" />
+                      {!chat.isGroup && (
+                        <span
+                          className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[#161622] ${
+                            isOnline ? 'online-glow' : 'bg-white/35'
+                          }`}
+                        />
                       )}
                     </div>
 
@@ -278,7 +353,9 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                           <h3 className="text-[14px] font-semibold text-[#F5F5F7] truncate">
                             {chat.participantName}
                           </h3>
-                          {isCreator(chat.participantName) && <CreatorBadge size="sm" />}
+                          {!chat.isGroup && isCreator(chat.participantName) && <CreatorBadge size="sm" />}
+                          {chat.pinnedMessageId && <Pin className="w-3 h-3 text-[#64D2FF] shrink-0" />}
+                          {muted && <VolumeX className="w-3 h-3 text-white/40 shrink-0" />}
                         </div>
                         <span className="text-[11px] text-[#F5F5F7]/55 shrink-0">
                           {chat.lastMessageTime}
@@ -286,9 +363,15 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                       </div>
 
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs text-[#F5F5F7]/65 truncate">
-                          {chat.lastMessageText}
-                        </p>
+                        {typingNames.length > 0 ? (
+                          <p className="text-xs text-[#30D158] font-medium truncate animate-pulse">
+                            {chat.isGroup ? `${typingNames[0]} typing...` : 'typing...'}
+                          </p>
+                        ) : (
+                          <p className="text-xs text-[#F5F5F7]/65 truncate">
+                            {chat.lastMessageText}
+                          </p>
+                        )}
                         {chat.unreadCount > 0 && (
                           <span className="px-1.5 py-0.5 rounded-full bg-[#0A84FF] text-white text-[10px] font-semibold shrink-0">
                             {chat.unreadCount}
@@ -304,7 +387,7 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
         </div>
       )}
 
-      {/* ===================== SUBVIEW 2: FIND FRIENDS ===================== */}
+      {/* SUBVIEW 2: FIND FRIENDS */}
       {activeSubView === 'find' && (
         <div className="flex-1 flex flex-col overflow-hidden">
           <div className="px-3.5 py-3 shrink-0 space-y-1.5">
@@ -341,32 +424,27 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className="relative shrink-0 cursor-pointer group/av"
+                        className="relative shrink-0 cursor-pointer"
                         onClick={(e) => {
                           e.stopPropagation();
                           onInspectUser?.(user);
                         }}
-                        title="Click to view profile card"
                       >
                         <div
-                          className="w-10 h-10 rounded-full flex items-center justify-center font-semibold text-xs text-white overflow-hidden glass-avatar-ring group-hover/av:scale-105 transition-transform"
+                          className="w-10 h-10 rounded-full flex items-center justify-center font-semibold text-xs text-white overflow-hidden glass-avatar-ring"
                           style={{ backgroundColor: user.avatarColor || '#0A84FF' }}
                         >
                           {user.avatarUrl ? (
-                            <img
-                              src={user.avatarUrl}
-                              alt={user.username}
-                              className="w-full h-full object-cover"
-                            />
+                            <img src={user.avatarUrl} alt={user.username} className="w-full h-full object-cover" />
                           ) : (
                             user.username.slice(0, 1).toUpperCase()
                           )}
                         </div>
-                        {isUserTrulyOnline(user, currentUser.username) ? (
-                          <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full online-glow border-2 border-[#161622]" />
-                        ) : (
-                          <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-white/35 border-2 border-[#161622]" />
-                        )}
+                        <span
+                          className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[#161622] ${
+                            isUserTrulyOnline(user, currentUser.username) ? 'online-glow' : 'bg-white/35'
+                          }`}
+                        />
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
@@ -375,7 +453,9 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                           </span>
                           {userIsCreator && <CreatorBadge size="sm" />}
                         </div>
-                        <div className="text-[11px] text-[#F5F5F7]/60">{user.classBadge}</div>
+                        <div className="text-[11px] text-[#F5F5F7]/60 truncate">
+                          {isUserTrulyOnline(user, currentUser.username) ? 'Online' : 'Offline'}
+                        </div>
                       </div>
                     </div>
 
@@ -421,7 +501,7 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
         </div>
       )}
 
-      {/* ===================== SUBVIEW 3: FRIEND REQUESTS INBOX ===================== */}
+      {/* SUBVIEW 3: REQUESTS INBOX */}
       {activeSubView === 'requests' && (
         <div className="flex-1 flex flex-col overflow-hidden">
           <div className="px-4 py-3 shrink-0 border-b border-white/10">
@@ -469,7 +549,6 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                       type="button"
                       disabled={processingId === req.id}
                       onClick={() => handleAccept(req)}
-                      title="Accept friend request"
                       className="p-2 rounded-full bg-[#30D158]/25 hover:bg-[#30D158]/40 border border-[#30D158]/45 text-[#30D158] transition-all active:scale-90 cursor-pointer"
                     >
                       <Check className="w-4 h-4 stroke-[2.5]" />
@@ -478,7 +557,6 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                       type="button"
                       disabled={processingId === req.id}
                       onClick={() => handleDecline(req)}
-                      title="Decline friend request"
                       className="p-2 rounded-full bg-[#FF453A]/18 hover:bg-[#FF453A]/30 border border-[#FF453A]/35 text-[#FF6961] transition-all active:scale-90 cursor-pointer"
                     >
                       <X className="w-4 h-4 stroke-[2.5]" />
@@ -490,6 +568,30 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
           </div>
         </div>
       )}
+
+      {onCreateGroup && (
+        <CreateGroupModal
+          open={createGroupOpen}
+          currentUser={currentUser}
+          registeredUsers={registeredUsers}
+          onClose={() => setCreateGroupOpen(false)}
+          onCreateGroup={onCreateGroup}
+        />
+      )}
+
+      <CreateStoryModal
+        open={createStoryOpen}
+        currentUser={currentUser}
+        onClose={() => setCreateStoryOpen(false)}
+      />
+
+      <StoryViewerModal
+        group={activeStoryGroup}
+        currentUser={currentUser}
+        registeredUsers={registeredUsers}
+        onClose={() => setActiveStoryGroup(null)}
+        onReplyToStory={onReplyToStory}
+      />
     </div>
   );
 };
