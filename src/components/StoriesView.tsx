@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Plus,
@@ -203,7 +204,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
     }
   };
 
-  return (
+  const modalContent = (
     <AnimatePresence>
       {open && (
         <motion.div
@@ -212,7 +213,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
           onClick={() => !uploading && onClose()}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-[9990] h-dvh w-screen bg-black/65 backdrop-blur-md flex items-center justify-center p-3 sm:p-4"
         >
           <motion.form
             onSubmit={handlePost}
@@ -452,6 +453,8 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
       )}
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };
 
 // -------------------- MOMENT VIEWER MODAL --------------------
@@ -734,7 +737,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
     }
   };
 
-  return (
+  const viewerContent = (
     <AnimatePresence>
       {group && story && (
         <motion.div
@@ -744,7 +747,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22 }}
           onClick={onClose}
-          className="fixed inset-0 z-[65] bg-[#06060A]/94 backdrop-blur-2xl flex items-center justify-center p-2 sm:p-4"
+          className="fixed inset-0 z-[9990] h-dvh w-screen bg-[#06060A]/94 backdrop-blur-2xl flex items-center justify-center px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-4 overflow-hidden"
         >
           <motion.div
             key="moment-viewer-card"
@@ -753,7 +756,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
             exit={{ opacity: 0, scale: 0.92, y: 18, filter: 'blur(8px)' }}
             transition={{ type: 'spring', stiffness: 360, damping: 29, mass: 0.9 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[430px] h-[min(92dvh,760px)] rounded-[28px] overflow-hidden border border-white/22 bg-black flex flex-col shadow-[0_28px_90px_rgba(0,0,0,0.82)]"
+            className="relative w-full max-w-[430px] h-full max-h-[760px] rounded-[24px] sm:rounded-[28px] overflow-hidden border border-white/22 bg-black flex flex-col shadow-[0_28px_90px_rgba(0,0,0,0.82)]"
           >
             {/* Segmented Progress Bars */}
             <div className="absolute top-3 left-3.5 right-3.5 z-30 flex gap-1.5 pointer-events-none">
@@ -1004,7 +1007,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
             </div>
 
             {/* Footer: Likes, Reactions, Reply, or Author Insights */}
-            <div className="p-3 bg-black/82 backdrop-blur-xl border-t border-white/12 space-y-2 z-30">
+            <div className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-black/88 backdrop-blur-xl border-t border-white/12 space-y-2 z-30">
               {isOwn ? (
                 <div className="space-y-2">
                   <div className="flex items-center gap-2">
@@ -1168,6 +1171,8 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
       )}
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' ? createPortal(viewerContent, document.body) : viewerContent;
 };
 
 // -------------------- MOMENTS STRIP (CHATS HEADER) --------------------
