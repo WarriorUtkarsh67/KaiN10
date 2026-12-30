@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { UserProfile, isCreator } from '../types';
 import { sound } from '../utils/sound';
+import { useBackHandler } from '../utils/backHistory';
 import { CreatorBadge } from './CreatorBadge';
 import {
   deleteUserAccountFromFirestore,
@@ -105,6 +106,14 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
   const [showPresetModal, setShowPresetModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  useBackHandler(isEditingProfile, () => setIsEditingProfile(false));
+  useBackHandler(isEditingPassword, () => setIsEditingPassword(false));
+  useBackHandler(isEditingRecovery, () => setIsEditingRecovery(false));
+  useBackHandler(showPresetModal, () => setShowPresetModal(false));
+  useBackHandler(showDeleteModal, () => {
+    if (!isDeleting) setShowDeleteModal(false);
+  });
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);

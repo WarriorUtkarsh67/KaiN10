@@ -38,6 +38,7 @@ import {
   deleteStory,
 } from '../firebase';
 import { sound } from '../utils/sound';
+import { useBackHandler } from '../utils/backHistory';
 
 export interface StoryGroup {
   authorId: string;
@@ -118,6 +119,10 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useBackHandler(open, () => {
+    if (!uploading) onClose();
+  });
 
   useEffect(() => {
     return () => {
@@ -632,6 +637,10 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
       story.authorName.toLowerCase() === userKey
     : false;
   const canDelete = story ? isOwn || isCreator(currentUser.username) : false;
+
+  // Register viewer before activity sheet so Back closes the sheet first, then the viewer
+  useBackHandler(Boolean(group && story), onClose);
+  useBackHandler(Boolean(group && story && isOwn && showViewers), () => setShowViewers(false));
   const mediaUrl = story?.fileId ? getChatMediaUrl(story.fileId) : '';
   const viewerEntries = story
     ? Object.entries(story.viewers || {}).filter(

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { AppTab, UserProfile, ChatMessage, ChatAttachment, DirectConversation, FriendRequest, StoryItem, isUserTrulyOnline } from './types';
 import { LoginScreen } from './components/LoginScreen';
@@ -14,6 +14,7 @@ import { UserProfileCardModal } from './components/UserProfileCardModal';
 import { LiquidBackground } from './components/LiquidBackground';
 import { sound } from './utils/sound';
 import { AppPreferences, loadAppPreferences } from './utils/preferences';
+import { useBackHandler } from './utils/backHistory';
 import {
   publishDirectMessage,
   subscribeToDirectMessages,
@@ -126,6 +127,32 @@ export default function App() {
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [selectedProfileUser, setSelectedProfileUser] = useState<UserProfile | null>(null);
   const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPreferences());
+  const tabHistoryRef = useRef<AppTab[]>([]);
+
+  const handleSelectTab = useCallback(
+    (tab: AppTab) => {
+      if (tab === currentTab) return;
+      if (tab === 'chats') {
+        tabHistoryRef.current = [];
+      } else {
+        tabHistoryRef.current = [...tabHistoryRef.current.filter((t) => t !== currentTab), currentTab].slice(-6);
+      }
+      setCurrentTab(tab);
+    },
+    [currentTab]
+  );
+
+  // Browser / hardware Back button navigates inside kai-chat instead of exiting the site
+  useBackHandler(Boolean(currentUser) && currentTab !== 'chats', () => {
+    const prevTab = tabHistoryRef.current.pop();
+    setCurrentTab(prevTab || 'chats');
+  });
+  useBackHandler(Boolean(currentUser) && currentTab === 'chats' && Boolean(activeChatId), () => {
+    setActiveChatId(null);
+  });
+  useBackHandler(Boolean(selectedProfileUser), () => {
+    setSelectedProfileUser(null);
+  });
 
   // 3. Real Users from Firestore (NO fake dummy contacts)
   const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
@@ -716,7 +743,7 @@ export default function App() {
             <div className="hidden lg:flex h-full shrink-0">
               <DesktopSidebar
                 currentTab={currentTab}
-                onSelectTab={setCurrentTab}
+                onSelectTab={handleSelectTab}
                 currentUser={currentUser}
                 unreadCountTotal={unreadCountTotal + incomingFriendRequests.length}
                 unseenStoriesCount={unseenStoriesCount}
@@ -812,7 +839,7 @@ export default function App() {
                   {currentTab === 'settings' && (
                     <SettingsTab
                       currentUser={currentUser}
-                      onOpenProfile={() => setCurrentTab('me')}
+                      onOpenProfile={() => handleSelectTab('me')}
                       onLogout={handleLogout}
                       onPreferencesChange={setAppPrefs}
                     />
@@ -826,7 +853,7 @@ export default function App() {
           <MobileBottomNav
             currentTab={currentTab}
             onSelectTab={(tab) => {
-              setCurrentTab(tab);
+              handleSelectTab(tab);
             }}
             unreadCountTotal={unreadCountTotal + incomingFriendRequests.length}
             unseenStoriesCount={unseenStoriesCount}
@@ -912,7 +939,7 @@ export default function App() {
                 {currentTab === 'settings' && (
                   <SettingsTab
                     currentUser={currentUser}
-                    onOpenProfile={() => setCurrentTab('me')}
+                    onOpenProfile={() => handleSelectTab('me')}
                     onLogout={handleLogout}
                     onPreferencesChange={setAppPrefs}
                   />
@@ -926,7 +953,7 @@ export default function App() {
             <MobileBottomNav
               currentTab={currentTab}
               onSelectTab={(tab) => {
-                setCurrentTab(tab);
+                handleSelectTab(tab);
                 if (tab === 'chats') {
                   setActiveChatId(null);
                 }

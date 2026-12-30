@@ -28,6 +28,7 @@ import {
   Pencil,
   Forward,
 } from 'lucide-react';
+import { useBackHandler } from '../utils/backHistory';
 import {
   ChatMessage,
   ChatAttachment,
@@ -135,6 +136,19 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     kind: 'voice',
   });
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+
+  useBackHandler(showStickerPicker, () => setShowStickerPicker(false));
+  useBackHandler(searchOpen, () => {
+    setSearchOpen(false);
+    setSearchTerm('');
+  });
+  useBackHandler(menuOpen, () => setMenuOpen(false));
+  useBackHandler(mediaGalleryOpen, () => setMediaGalleryOpen(false));
+  useBackHandler(starredOpen, () => setStarredOpen(false));
+  useBackHandler(groupInfoOpen, () => setGroupInfoOpen(false));
+  useBackHandler(wallpaperPickerOpen, () => setWallpaperPickerOpen(false));
+  useBackHandler(Boolean(forwardMsg), () => setForwardMsg(null));
+  useBackHandler(callState.open, () => setCallState((prev) => ({ ...prev, open: false })));
 
   const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPreferences());
 

@@ -22,6 +22,7 @@ import {
 import { CreatorBadge } from './CreatorBadge';
 import { StoriesStrip, CreateStoryModal, StoryViewerModal, groupStoriesByAuthor } from './StoriesView';
 import { CreateGroupModal } from './ChatModals';
+import { useBackHandler } from '../utils/backHistory';
 import {
   sendFriendRequest,
   acceptFriendRequest,
@@ -73,6 +74,9 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
     ? liveMomentGroups.find((g) => g.authorId.toLowerCase() === activeMomentAuthorId.toLowerCase()) || null
     : null;
   const noticeTimerRef = useRef<number | null>(null);
+
+  useBackHandler(activeSubView !== 'chats', () => setActiveSubView('chats'));
+  useBackHandler(createGroupOpen, () => setCreateGroupOpen(false));
 
   useEffect(() => {
     return () => {
