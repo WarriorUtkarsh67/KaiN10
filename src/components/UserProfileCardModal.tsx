@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { X, UserPlus, UserMinus, ShieldAlert, ShieldCheck, MessageSquare, Check } from 'lucide-react';
-import { UserProfile, isCreator } from '../types';
+import { UserProfile, isCreator, isUserTrulyOnline } from '../types';
 import { CreatorBadge } from './CreatorBadge';
 import { sound } from '../utils/sound';
 
@@ -41,6 +41,8 @@ export const UserProfileCardModal: React.FC<UserProfileCardModalProps> = ({
   const hasSentRequest = sentRequests
     .map((r) => r.toLowerCase())
     .includes(targetUser.username.toLowerCase());
+
+  const targetIsOnline = isUserTrulyOnline(targetUser, currentUser.username);
 
   // Calculate mutual friends
   const myFriends = (currentUser.friends || []).map((f) => f.toLowerCase());
@@ -132,7 +134,7 @@ export const UserProfileCardModal: React.FC<UserProfileCardModalProps> = ({
               </div>
               <div
                 className={`absolute bottom-1 right-1 w-5 h-5 rounded-full border-[3px] border-[#1c1c2a] ${
-                  targetUser.status === 'Online' ? 'online-glow' : 'bg-white/40'
+                  targetIsOnline ? 'online-glow' : 'bg-white/40'
                 }`}
               />
             </div>
@@ -201,7 +203,7 @@ export const UserProfileCardModal: React.FC<UserProfileCardModalProps> = ({
             <div className="flex items-center gap-2 mt-1">
               <span className="text-xs text-[#64D2FF] font-medium">{targetUser.classBadge || 'Class 10'}</span>
               <span className="text-[#F5F5F7]/35">•</span>
-              <span className="text-xs text-[#F5F5F7]/65">{targetUser.status}</span>
+              <span className="text-xs text-[#F5F5F7]/65">{targetIsOnline ? 'Online' : 'Offline'}</span>
             </div>
           </div>
 

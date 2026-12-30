@@ -37,18 +37,80 @@ import {
   toggleDirectMessageReaction,
   markClass10MessagesRead,
   markDirectMessagesRead,
+  fetchUserProfileById,
 } from './firebase';
 
-export default function App() {
-  // 1. Current authenticated user state (managed with real Firebase Auth)
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
+const SESSION_USER_KEY = 'kai_n10_user';
+const SESSION_ID_KEY = 'kai_n10_session_id';
+
+function loadSavedUser(): UserProfile | null {
+  try {
+    const saved = localStorage.getItem(SESSION_USER_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed !== 'object' || !parsed.username) return null;
+    return {
+      ...parsed,
+      id: parsed.id || String(parsed.username).trim().toLowerCase(),
+      friends: Array.isArray(parsed.friends) ? parsed.friends : [],
+      blockedUsers: Array.isArray(parsed.blockedUsers) ? parsed.blockedUsers : [],
+    } as UserProfile;
+  } catch {
+    return null;
+  }
+}
+
+function loadSavedSessionId(): string | null {
+  try {
+    const id = localStorage.getItem(SESSION_ID_KEY);
+    return id && id.trim() ? id.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveUserSession(user: UserProfile): void {
+  try {
+    localStorage.setItem(SESSION_ID_KEY, user.id);
+  } catch {
+    // Ignore restricted storage errors
+  }
+  try {
+    localStorage.setItem(SESSION_USER_KEY, JSON.stringify(user));
+  } catch {
+    // Quota fallback: keep session alive by stripping large inline base64 avatar
     try {
-      const saved = localStorage.getItem('kai_n10_user');
-      return saved ? JSON.parse(saved) : null;
+      const slim: UserProfile = {
+        ...user,
+        avatarUrl:
+          user.avatarUrl && user.avatarUrl.startsWith('data:') && user.avatarUrl.length > 20000
+            ? undefined
+            : user.avatarUrl,
+      };
+      localStorage.setItem(SESSION_USER_KEY, JSON.stringify(slim));
     } catch {
-      return null;
+      // Ignore if localStorage is completely blocked
     }
-  });
+  }
+}
+
+function clearUserSession(username?: string, userId?: string): void {
+  try {
+    localStorage.removeItem(SESSION_USER_KEY);
+    localStorage.removeItem(SESSION_ID_KEY);
+    if (username) localStorage.removeItem(`kai_sent_reqs_${username}`);
+    if (userId) localStorage.removeItem(`kai_sent_reqs_${userId}`);
+  } catch {
+    // Ignore restricted storage errors
+  }
+}
+
+export default function App() {
+  // 1. Current authenticated user state (persisted locally + hydrated from Firestore)
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => loadSavedUser());
+  const [isHydratingSession, setIsHydratingSession] = useState<boolean>(
+    () => !loadSavedUser() && Boolean(loadSavedSessionId())
+  );
 
   // 2. Navigation State
   const [currentTab, setCurrentTab] = useState<AppTab>('public');
@@ -68,10 +130,9 @@ export default function App() {
   const [dmMessageMap, setDmMessageMap] = useState<Record<string, ChatMessage[]>>({});
   const [sentFriendRequests, setSentFriendRequests] = useState<string[]>(() => {
     try {
-      const savedUser = localStorage.getItem('kai_n10_user');
+      const savedUser = loadSavedUser();
       if (savedUser) {
-        const u = JSON.parse(savedUser);
-        const stored = localStorage.getItem(`kai_sent_reqs_${u.username}`);
+        const stored = localStorage.getItem(`kai_sent_reqs_${savedUser.username}`);
         return stored ? JSON.parse(stored) : [];
       }
       return [];
@@ -80,63 +141,94 @@ export default function App() {
     }
   });
 
-  // Real Firebase Auth listener
+  // Real Firebase Auth listener + safe Firestore session hydration on startup
   useEffect(() => {
+    let active = true;
+
     const unsubscribeAuth = subscribeToAuthState((user) => {
-      if (user) {
-        setCurrentUser(user);
-        localStorage.setItem('kai_n10_user', JSON.stringify(user));
-      } else {
-        // If logged out
-        setCurrentUser(null);
-        localStorage.removeItem('kai_n10_user');
-      }
+      if (!active || !user) return;
+      setCurrentUser(user);
+      saveUserSession(user);
+      setIsHydratingSession(false);
     });
 
-    // Check if stored local session actually exists in Firestore
-    if (currentUser) {
-      import('./firebase').then(({ db }) => {
-        import('firebase/firestore').then(({ doc, getDoc }) => {
-          getDoc(doc(db, 'users', currentUser.id.toLowerCase()))
-            .then((snap) => {
-              if (!snap.exists()) {
-                handleLogout();
-              }
-            })
-            .catch(() => {});
-        });
+    const savedUser = loadSavedUser();
+    const sessionKey = savedUser?.id || savedUser?.username || loadSavedSessionId();
+
+    if (sessionKey) {
+      fetchUserProfileById(sessionKey).then((result) => {
+        if (!active) return;
+        if (result.status === 'found') {
+          setCurrentUser(result.user);
+          saveUserSession(result.user);
+        } else if (result.status === 'missing') {
+          // Account confirmed deleted on server (never triggered on offline/cache misses)
+          clearUserSession(savedUser?.username, savedUser?.id);
+          setCurrentUser(null);
+        }
+        setIsHydratingSession(false);
       });
+    } else {
+      setIsHydratingSession(false);
     }
 
     return () => {
+      active = false;
       unsubscribeAuth();
     };
   }, []);
 
-  // Real-time Firestore subscription to ALL registered users
+  // Real-time Firestore subscription to ALL registered users (and keep currentUser fully synced)
   useEffect(() => {
     const unsubscribeUsers = subscribeToRegisteredUsers((users) => {
       setRegisteredUsers(users);
 
-      // Keep currentUser's friends array updated when database changes
-      if (currentUser) {
+      setCurrentUser((prev) => {
+        if (!prev) return null;
         const freshSelf = users.find(
-          (u) => u.username.toLowerCase() === currentUser.username.toLowerCase()
+          (u) =>
+            u.id.toLowerCase() === prev.id.toLowerCase() ||
+            u.username.toLowerCase() === prev.username.toLowerCase()
         );
-        if (freshSelf && freshSelf.friends) {
-          setCurrentUser((prev) => (prev ? { ...prev, friends: freshSelf.friends } : null));
-        }
-      }
+        if (!freshSelf) return prev;
+
+        const nextFriends = Array.isArray(freshSelf.friends) ? freshSelf.friends : [];
+        const nextBlocked = Array.isArray(freshSelf.blockedUsers) ? freshSelf.blockedUsers : [];
+        const changed =
+          freshSelf.username !== prev.username ||
+          freshSelf.classBadge !== prev.classBadge ||
+          freshSelf.bio !== prev.bio ||
+          freshSelf.avatarUrl !== prev.avatarUrl ||
+          freshSelf.avatarColor !== prev.avatarColor ||
+          JSON.stringify(nextFriends) !== JSON.stringify(prev.friends || []) ||
+          JSON.stringify(nextBlocked) !== JSON.stringify(prev.blockedUsers || []);
+
+        if (!changed) return prev;
+
+        const merged: UserProfile = {
+          ...prev,
+          id: freshSelf.id,
+          username: freshSelf.username,
+          classBadge: freshSelf.classBadge,
+          bio: freshSelf.bio,
+          avatarUrl: freshSelf.avatarUrl,
+          avatarColor: freshSelf.avatarColor,
+          friends: nextFriends,
+          blockedUsers: nextBlocked,
+        };
+        saveUserSession(merged);
+        return merged;
+      });
     });
 
     return () => {
       unsubscribeUsers();
     };
-  }, [currentUser?.username]);
+  }, []);
 
   // Real-time Firestore subscription to incoming friend requests
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser?.username) return;
 
     const unsubscribeReqs = subscribeToIncomingFriendRequests(
       currentUser.username,
@@ -154,16 +246,17 @@ export default function App() {
   useEffect(() => {
     if (!currentUser?.username) return;
 
+    const username = currentUser.username;
     const unsubscribeOutgoing = subscribeToOutgoingFriendRequests(
-      currentUser.username,
+      username,
       (outgoing) => {
-        setSentFriendRequests((prev) => {
-          const merged = Array.from(new Set([...prev, ...outgoing]));
-          if (currentUser?.username) {
-            localStorage.setItem(`kai_sent_reqs_${currentUser.username}`, JSON.stringify(merged));
-          }
-          return merged;
-        });
+        const cleanOutgoing = Array.from(new Set(outgoing.map((u) => u.toLowerCase())));
+        setSentFriendRequests(cleanOutgoing);
+        try {
+          localStorage.setItem(`kai_sent_reqs_${username}`, JSON.stringify(cleanOutgoing));
+        } catch {
+          // Ignore restricted storage errors
+        }
       }
     );
 
@@ -178,7 +271,11 @@ export default function App() {
       if (prev.includes(targetLower)) return prev;
       const next = [...prev, targetLower];
       if (currentUser?.username) {
-        localStorage.setItem(`kai_sent_reqs_${currentUser.username}`, JSON.stringify(next));
+        try {
+          localStorage.setItem(`kai_sent_reqs_${currentUser.username}`, JSON.stringify(next));
+        } catch {
+          // Ignore restricted storage errors
+        }
       }
       return next;
     });
@@ -186,7 +283,7 @@ export default function App() {
 
   // Real-Time Firestore subscription to Class 10 public room messages
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser?.id) return;
 
     const unsubscribePublic = subscribeToClass10Messages((liveMessages) => {
       setPublicMessages(liveMessages);
@@ -195,7 +292,7 @@ export default function App() {
     return () => {
       unsubscribePublic();
     };
-  }, [currentUser]);
+  }, [currentUser?.id]);
 
   // Real-Time Firestore subscription to user's real direct chats
   useEffect(() => {
@@ -233,32 +330,31 @@ export default function App() {
   // Login handler
   const handleLoginSuccess = (user: UserProfile) => {
     setCurrentUser(user);
-    localStorage.setItem('kai_n10_user', JSON.stringify(user));
-    sendHeartbeat(user.username);
+    saveUserSession(user);
+    setIsHydratingSession(false);
+    sendHeartbeat(user.id);
     sound.playSend();
   };
 
-  // Real Presence: keep heartbeat active while logged in, handle tab visibility and beforeunload
+  // Real Presence: keep heartbeat active while logged in using stable doc ID
   useEffect(() => {
-    if (!currentUser?.username) return;
+    if (!currentUser?.id) return;
 
-    const username = currentUser.username;
-    // Initial heartbeat
-    sendHeartbeat(username);
+    const userId = currentUser.id;
+    sendHeartbeat(userId);
 
-    // Heartbeat every 25 seconds
     const interval = setInterval(() => {
-      sendHeartbeat(username);
+      sendHeartbeat(userId);
     }, 25000);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        sendHeartbeat(username);
+        sendHeartbeat(userId);
       }
     };
 
     const handleBeforeUnload = () => {
-      setUserPresence(username, false);
+      setUserPresence(userId, false);
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -269,11 +365,13 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [currentUser?.username]);
+  }, [currentUser?.id]);
 
   // Shared session cleanup for logout and account deletion
   const performLogout = async (skipPresence: boolean) => {
-    const userToSignOut = skipPresence ? undefined : currentUser?.id;
+    const prevUsername = currentUser?.username;
+    const prevId = currentUser?.id;
+    const userToSignOut = skipPresence ? undefined : prevId;
     try {
       await logoutUser(userToSignOut);
     } catch (err) {
@@ -287,7 +385,7 @@ export default function App() {
     setIncomingFriendRequests([]);
     setSentFriendRequests([]);
     setSelectedProfileUser(null);
-    localStorage.removeItem('kai_n10_user');
+    clearUserSession(prevUsername, prevId);
   };
 
   // Logout handler (Real Firebase signOut and set offline)
@@ -304,8 +402,9 @@ export default function App() {
   const handleSendPublicMessage = async (text: string, attachment?: ChatAttachment) => {
     if (!currentUser) return;
 
+    const tempId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
+      id: tempId,
       text,
       senderId: currentUser.id,
       senderName: currentUser.username,
@@ -323,6 +422,7 @@ export default function App() {
     // Publish to real Firestore collection
     publishClass10Message(newMsg).catch((err) => {
       console.warn('Firestore publish notice:', err);
+      setPublicMessages((prev) => prev.filter((m) => m.id !== tempId));
     });
   };
 
@@ -330,8 +430,9 @@ export default function App() {
   const handleSendDirectMessage = async (chatId: string, text: string, attachment?: ChatAttachment) => {
     if (!currentUser) return;
 
+    const tempId = `msg-dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newMsg: ChatMessage = {
-      id: `msg-dm-${Date.now()}`,
+      id: tempId,
       text,
       senderId: currentUser.id,
       senderName: currentUser.username,
@@ -352,6 +453,10 @@ export default function App() {
     // Publish to real Firestore collection
     publishDirectMessage(chatId, newMsg).catch((err) => {
       console.warn('Firestore DM publish notice:', err);
+      setDmMessageMap((prev) => ({
+        ...prev,
+        [chatId]: (prev[chatId] || []).filter((m) => m.id !== tempId),
+      }));
     });
   };
 
@@ -482,7 +587,7 @@ export default function App() {
     if (!currentUser) return;
     const next = { ...currentUser, ...updated };
     setCurrentUser(next);
-    localStorage.setItem('kai_n10_user', JSON.stringify(next));
+    saveUserSession(next);
     try {
       await updateUserProfileInFirestore(currentUser.id, updated);
     } catch (err) {
@@ -497,7 +602,7 @@ export default function App() {
   const handleRemoveFriendAction = async (targetUsername: string) => {
     if (!currentUser) return;
     try {
-      await removeFriend(currentUser.username, targetUsername);
+      await removeFriend(currentUser.id, targetUsername);
       const nextFriends = (currentUser.friends || []).filter(
         (f) => f.toLowerCase() !== targetUsername.toLowerCase()
       );
@@ -510,12 +615,12 @@ export default function App() {
   const handleToggleBlockAction = async (targetUsername: string, isBlocked: boolean) => {
     if (!currentUser) return;
     try {
-      await toggleBlockUser(currentUser.username, targetUsername, isBlocked);
+      await toggleBlockUser(currentUser.id, targetUsername, isBlocked);
       const targetLower = targetUsername.toLowerCase();
       const currentBlocked = currentUser.blockedUsers || [];
       const nextBlocked = isBlocked
         ? currentBlocked.filter((b) => b !== targetLower)
-        : [...currentBlocked, targetLower];
+        : Array.from(new Set([...currentBlocked, targetLower]));
       const nextFriends = (currentUser.friends || []).filter(
         (f) => f.toLowerCase() !== targetLower
       );
@@ -548,6 +653,21 @@ export default function App() {
   };
 
   const unreadCountTotal = directConversations.reduce((sum, c) => sum + c.unreadCount, 0);
+
+  // Brief glass loading state while rehydrating an existing saved session ID
+  if (!currentUser && isHydratingSession) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <div className="relative min-h-dvh w-screen overflow-hidden text-[#F5F5F7] flex items-center justify-center">
+          <LiquidBackground />
+          <div className="relative z-10 px-6 py-4 glass-panel flex items-center gap-3 text-sm font-medium text-[#F5F5F7]/85">
+            <span className="w-4 h-4 rounded-full border-2 border-[#64D2FF] border-t-transparent animate-spin" />
+            <span>Restoring your Kai-N10 session...</span>
+          </div>
+        </div>
+      </MotionConfig>
+    );
+  }
 
   // If not logged in: Show Login Screen over LiquidBackground
   if (!currentUser) {

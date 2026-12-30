@@ -7,6 +7,8 @@ import {
   onAuthStateChanged,
   deleteUser,
   updatePassword,
+  setPersistence,
+  browserLocalPersistence,
 } from 'firebase/auth';
 import {
   initializeFirestore,
@@ -40,6 +42,115 @@ export const db = initializeFirestore(app, {
 }, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
+
+// Explicitly persist Firebase Auth across browser/tab closes
+setPersistence(auth, browserLocalPersistence).catch(() => {
+  // Ignore if browser storage persistence is restricted (e.g. strict private mode)
+});
+
+/**
+ * Converts a username or identifier into a Firestore-rule-safe document ID
+ * matching ^[a-zA-Z0-9_-]+$ (max 64 chars).
+ */
+export function toSafeDocId(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z0-9_-]/g, '');
+  return (cleaned || `u_${Date.now().toString(36)}`).slice(0, 64);
+}
+
+/**
+ * Resolves a user document reference + snapshot by exact doc ID, safe ID, or usernameLower alias.
+ */
+async function resolveUserDoc(idOrUsername: string) {
+  const rawLower = idOrUsername.trim().toLowerCase();
+  const safeId = toSafeDocId(idOrUsername);
+
+  const candidates = Array.from(new Set([rawLower, safeId])).filter((id) =>
+    /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+  );
+
+  for (const id of candidates) {
+    const ref = doc(db, 'users', id);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      return { ref, snap, id: snap.id };
+    }
+  }
+
+  const aliasSnap = await getDocs(
+    query(collection(db, 'users'), where('usernameLower', '==', rawLower), limit(1))
+  );
+  if (!aliasSnap.empty) {
+    const first = aliasSnap.docs[0];
+    return { ref: first.ref, snap: first, id: first.id };
+  }
+
+  return null;
+}
+
+/**
+ * Fetches a full UserProfile from Firestore for session hydration on page load.
+ * Distinguishes between confirmed non-existence and offline cache misses.
+ */
+export async function fetchUserProfileById(
+  idOrUsername: string
+): Promise<{ status: 'found'; user: UserProfile } | { status: 'missing' } | { status: 'offline' }> {
+  if (!idOrUsername || !idOrUsername.trim()) return { status: 'missing' };
+
+  try {
+    const rawLower = idOrUsername.trim().toLowerCase();
+    const safeId = toSafeDocId(idOrUsername);
+    const isSafeRaw = /^[a-zA-Z0-9_-]{1,128}$/.test(rawLower);
+    const primaryId = isSafeRaw ? rawLower : safeId;
+
+    const primaryRef = doc(db, 'users', primaryId);
+    const primarySnap = await getDoc(primaryRef);
+
+    let snap = primarySnap.exists() ? primarySnap : null;
+    if (!snap) {
+      const aliasSnap = await getDocs(
+        query(collection(db, 'users'), where('usernameLower', '==', rawLower), limit(1))
+      );
+      if (!aliasSnap.empty) {
+        snap = aliasSnap.docs[0];
+      }
+    }
+
+    if (!snap) {
+      // Never log out a user based on an offline/cache miss
+      if (primarySnap.metadata.fromCache) {
+        return { status: 'offline' };
+      }
+      return { status: 'missing' };
+    }
+
+    const data = snap.data();
+    return {
+      status: 'found',
+      user: {
+        id: snap.id,
+        uid: data.uid || `u_${snap.id}`,
+        username: data.username || snap.id,
+        avatarColor: data.avatarColor || '#4A7DFF',
+        avatarUrl: data.avatarUrl || undefined,
+        classBadge: data.classBadge || 'Class 10',
+        status: 'Online',
+        isOnline: true,
+        lastSeen: data.lastSeen || new Date().toISOString(),
+        bio: data.bio || '',
+        friends: Array.isArray(data.friends) ? data.friends : [],
+        blockedUsers: Array.isArray(data.blockedUsers) ? data.blockedUsers : [],
+        joinedAt: data.createdAt || new Date().toISOString(),
+      },
+    };
+  } catch (err) {
+    console.warn('Session hydration notice:', err);
+    return { status: 'offline' };
+  }
+}
 
 /**
  * Removes undefined properties from objects recursively before writing to Firestore
@@ -123,20 +234,13 @@ export async function authenticateWithUsernameAndPassword(
   const internalEmail = usernameToInternalEmail(trimmedUser);
 
   try {
-    let userDocRef = doc(db, 'users', usernameLower);
-    let userSnapshot = await getDoc(userDocRef);
-    let resolvedId = usernameLower;
-
-    // Fallback: locate renamed user by usernameLower field
-    if (!userSnapshot.exists()) {
-      const aliasSnap = await getDocs(
-        query(collection(db, 'users'), where('usernameLower', '==', usernameLower), limit(1))
-      );
-      if (!aliasSnap.empty) {
-        userSnapshot = aliasSnap.docs[0];
-        userDocRef = aliasSnap.docs[0].ref;
-        resolvedId = aliasSnap.docs[0].id;
-      }
+    const safeId = toSafeDocId(trimmedUser);
+    let userDocRef = doc(db, 'users', safeId);
+    const existing = await resolveUserDoc(trimmedUser);
+    let userSnapshot = existing ? existing.snap : await getDoc(userDocRef);
+    let resolvedId = existing ? existing.id : safeId;
+    if (existing) {
+      userDocRef = existing.ref;
     }
 
     if (userSnapshot.exists()) {
@@ -201,7 +305,7 @@ export async function authenticateWithUsernameAndPassword(
       }
 
       // Attempt firebase/auth creation
-      let authUid = `u_${usernameLower}`;
+      let authUid = `u_${resolvedId}`;
       try {
         const cred = await createUserWithEmailAndPassword(auth, internalEmail, password);
         authUid = cred.user.uid;
@@ -243,7 +347,7 @@ export async function authenticateWithUsernameAndPassword(
       await setDoc(userDocRef, newUserData);
 
       const userProfile: UserProfile = {
-        id: usernameLower,
+        id: resolvedId,
         uid: authUid,
         username: trimmedUser,
         avatarColor: randomColor,
@@ -267,11 +371,12 @@ export async function authenticateWithUsernameAndPassword(
 /**
  * Real Presence: Sets user presence in Firestore
  */
-export async function setUserPresence(username: string, isOnline: boolean): Promise<void> {
-  if (!username) return;
+export async function setUserPresence(userIdOrUsername: string, isOnline: boolean): Promise<void> {
+  if (!userIdOrUsername) return;
   try {
-    const userDocRef = doc(db, 'users', username.trim().toLowerCase());
-    await updateDoc(userDocRef, {
+    const resolved = await resolveUserDoc(userIdOrUsername);
+    if (!resolved) return;
+    await updateDoc(resolved.ref, {
       isOnline,
       lastSeen: new Date().toISOString(),
     });
@@ -283,11 +388,12 @@ export async function setUserPresence(username: string, isOnline: boolean): Prom
 /**
  * Real Presence: Sends a heartbeat while user is actively connected
  */
-export async function sendHeartbeat(username: string): Promise<void> {
-  if (!username) return;
+export async function sendHeartbeat(userIdOrUsername: string): Promise<void> {
+  if (!userIdOrUsername) return;
   try {
-    const userDocRef = doc(db, 'users', username.trim().toLowerCase());
-    await updateDoc(userDocRef, {
+    const resolved = await resolveUserDoc(userIdOrUsername);
+    if (!resolved) return;
+    await updateDoc(resolved.ref, {
       isOnline: true,
       lastSeen: new Date().toISOString(),
     });
@@ -320,21 +426,31 @@ export function subscribeToAuthState(
     if (firebaseUser && firebaseUser.email) {
       const usernameLower = firebaseUser.email.replace('@kain10.internal', '');
       try {
-        const userDocRef = doc(db, 'users', usernameLower);
-        const userSnapshot = await getDoc(userDocRef);
-        if (userSnapshot.exists()) {
-          const data = userSnapshot.data();
+        let resolved = await resolveUserDoc(usernameLower);
+        if (!resolved) {
+          const uidSnap = await getDocs(
+            query(collection(db, 'users'), where('uid', '==', firebaseUser.uid), limit(1))
+          );
+          if (!uidSnap.empty) {
+            const first = uidSnap.docs[0];
+            resolved = { ref: first.ref, snap: first, id: first.id };
+          }
+        }
+        if (resolved && resolved.snap.exists()) {
+          const data = resolved.snap.data();
           onUserChanged({
-            id: usernameLower,
+            id: resolved.id,
             uid: firebaseUser.uid,
-            username: data.username || usernameLower,
+            username: data.username || resolved.id,
             avatarColor: data.avatarColor || '#4A7DFF',
             avatarUrl: data.avatarUrl || undefined,
             classBadge: data.classBadge || 'Class 10',
             status: 'Online',
+            isOnline: true,
+            lastSeen: new Date().toISOString(),
             bio: data.bio || '',
-            friends: data.friends || [],
-            blockedUsers: data.blockedUsers || [],
+            friends: Array.isArray(data.friends) ? data.friends : [],
+            blockedUsers: Array.isArray(data.blockedUsers) ? data.blockedUsers : [],
             joinedAt: data.createdAt || new Date().toISOString(),
           });
           return;
@@ -628,7 +744,7 @@ export async function publishDirectMessage(
   await setDoc(
     chatDocRef,
     cleanForFirestore({
-      lastMessageText: previewText,
+      lastMessageText: previewText || 'Message',
       lastMessageTime: new Date().toISOString(),
     }),
     { merge: true }
@@ -667,7 +783,11 @@ export async function deleteDirectMessage(
       if (!previewText) {
         if (latest.sticker) {
           previewText = `${latest.sticker} Sticker`;
-        } else if (latest.attachmentType === 'image' || latest.imageUrl) {
+        } else if (latest.type === 'video' || latest.attachmentType === 'video') {
+          previewText = 'Sent a video';
+        } else if (latest.type === 'file' || latest.attachmentType === 'file') {
+          previewText = latest.fileName ? `Sent ${latest.fileName}` : 'Sent a file';
+        } else if (latest.type === 'image' || latest.attachmentType === 'image' || latest.imageUrl) {
           previewText = 'Sent an image';
         }
       }
@@ -725,34 +845,41 @@ export function subscribeToUserChats(
     const unsubscribe = onSnapshot(
       chatsCollection,
       (snapshot) => {
-        const chats: DirectConversation[] = [];
+        const rawChats: { sortMs: number; chat: DirectConversation }[] = [];
         snapshot.docs.forEach((d) => {
           const data = d.data();
-          const pIds: string[] = data.participantIds || [];
+          const pIds: string[] = Array.isArray(data.participantIds) ? data.participantIds : [];
           const currentLower = currentUserId.toLowerCase();
-          if (pIds.includes(currentLower)) {
-            const otherIndex = pIds.findIndex((id) => id !== currentLower);
+          if (pIds.map((p) => String(p).toLowerCase()).includes(currentLower)) {
+            const otherIndex = pIds.findIndex((id) => String(id).toLowerCase() !== currentLower);
             const otherName = (otherIndex >= 0 && data.participantNames && data.participantNames[otherIndex]) || 'Classmate';
             const otherId = (otherIndex >= 0 && data.participantIds && data.participantIds[otherIndex]) || '';
             const otherColor = (otherIndex >= 0 && data.participantColors && data.participantColors[otherIndex]) || '#4A7DFF';
             const otherAvatarUrl = (otherIndex >= 0 && data.participantAvatarUrls && data.participantAvatarUrls[otherIndex]) || undefined;
 
-            chats.push({
-              id: d.id,
-              participantId: otherId,
-              participantName: otherName,
-              avatarColor: otherColor,
-              avatarUrl: otherAvatarUrl,
-              status: 'Online',
-              lastMessageText: data.lastMessageText || 'Direct line established.',
-              lastMessageTime: data.lastMessageTime
-                ? new Date(data.lastMessageTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                : 'Just now',
-              unreadCount: 0,
+            const rawTime = data.lastMessageTime ? new Date(data.lastMessageTime) : null;
+            const isValidTime = rawTime && !isNaN(rawTime.getTime());
+
+            rawChats.push({
+              sortMs: isValidTime ? rawTime.getTime() : 0,
+              chat: {
+                id: d.id,
+                participantId: otherId,
+                participantName: otherName,
+                avatarColor: otherColor,
+                avatarUrl: otherAvatarUrl,
+                status: 'Online',
+                lastMessageText: data.lastMessageText || 'Direct line established.',
+                lastMessageTime: isValidTime
+                  ? rawTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                  : 'Just now',
+                unreadCount: 0,
+              },
             });
           }
         });
-        onUpdate(chats);
+        rawChats.sort((a, b) => b.sortMs - a.sortMs);
+        onUpdate(rawChats.map((entry) => entry.chat));
       },
       (error) => {
         console.warn('Chats list listener notice:', error);
@@ -780,18 +907,18 @@ export async function sendFriendRequest(
     return { success: false, message: 'You cannot add yourself as a friend.' };
   }
 
-  // Check if target user exists in Firestore
-  const targetDoc = await getDoc(doc(db, 'users', toClean));
-  if (!targetDoc.exists()) {
+  // Check if target user exists in Firestore (supports renamed users / spaces)
+  const targetResolved = await resolveUserDoc(toUsername);
+  if (!targetResolved) {
     return { success: false, message: 'User not found in Class 10 registry.' };
   }
 
   // Check if already friends
-  if (fromUser.friends && fromUser.friends.map(f => f.toLowerCase()).includes(toClean)) {
+  if (fromUser.friends && fromUser.friends.map((f) => f.toLowerCase()).includes(toClean)) {
     return { success: false, message: 'You are already friends with this user.' };
   }
 
-  const requestId = `${fromClean}_to_${toClean}`;
+  const requestId = `${toSafeDocId(fromUser.id || fromClean)}_to_${toSafeDocId(targetResolved.id || toClean)}`;
   const requestRef = doc(db, 'friend_requests', requestId);
   const existingReq = await getDoc(requestRef);
 
@@ -805,7 +932,7 @@ export async function sendFriendRequest(
     fromUsernameLower: fromClean,
     fromAvatarColor: fromUser.avatarColor,
     fromAvatarUrl: fromUser.avatarUrl || null,
-    toUsername: targetDoc.data().username || toUsername,
+    toUsername: targetResolved.snap.data().username || toUsername,
     toUsernameLower: toClean,
     status: 'pending',
     createdAt: new Date().toISOString(),
@@ -854,9 +981,21 @@ export async function updateUserProfileInFirestore(
   userIdOrUsername: string,
   updates: Partial<UserProfile>
 ): Promise<void> {
-  const key = userIdOrUsername.toLowerCase().trim();
-  const userRef = doc(db, 'users', key);
-  await updateDoc(userRef, cleanForFirestore(updates));
+  const resolved = await resolveUserDoc(userIdOrUsername);
+  if (!resolved) return;
+
+  // Strip non-writable fields blocked by firestore.rules hasOnly(...)
+  const {
+    id: _id,
+    uid: _uid,
+    joinedAt: _joinedAt,
+    ...allowed
+  } = updates;
+
+  const payload = cleanForFirestore(allowed);
+  if (Object.keys(payload).length === 0) return;
+
+  await updateDoc(resolved.ref, payload);
 }
 
 /**
@@ -1198,17 +1337,22 @@ export async function acceptFriendRequest(
   const fromLower = request.fromUsername.toLowerCase();
   const toLower = currentUsername.toLowerCase();
 
-  // Add each other to friends array in Firestore
-  const fromUserRef = doc(db, 'users', fromLower);
-  const toUserRef = doc(db, 'users', toLower);
+  const [fromResolved, toResolved] = await Promise.all([
+    resolveUserDoc(request.fromUsername),
+    resolveUserDoc(currentUsername),
+  ]);
 
-  await updateDoc(fromUserRef, {
-    friends: arrayUnion(toLower),
-  });
+  if (fromResolved) {
+    await updateDoc(fromResolved.ref, {
+      friends: arrayUnion(toLower),
+    });
+  }
 
-  await updateDoc(toUserRef, {
-    friends: arrayUnion(fromLower),
-  });
+  if (toResolved) {
+    await updateDoc(toResolved.ref, {
+      friends: arrayUnion(fromLower),
+    });
+  }
 }
 
 /**
@@ -1226,23 +1370,29 @@ export async function declineFriendRequest(requestId: string): Promise<void> {
  * Remove a friend (Unfriend) from both users' friends list in Firestore
  */
 export async function removeFriend(
-  currentUsername: string,
+  currentUsernameOrId: string,
   targetUsername: string
 ): Promise<void> {
-  const currentLower = currentUsername.toLowerCase().trim();
+  const currentLower = currentUsernameOrId.toLowerCase().trim();
   const targetLower = targetUsername.toLowerCase().trim();
 
   try {
-    const currentUserRef = doc(db, 'users', currentLower);
-    const targetUserRef = doc(db, 'users', targetLower);
+    const [currentResolved, targetResolved] = await Promise.all([
+      resolveUserDoc(currentUsernameOrId),
+      resolveUserDoc(targetUsername),
+    ]);
 
-    await updateDoc(currentUserRef, {
-      friends: arrayRemove(targetLower),
-    });
-
-    await updateDoc(targetUserRef, {
-      friends: arrayRemove(currentLower),
-    });
+    if (currentResolved) {
+      const currentNameLower = String(currentResolved.snap.data().usernameLower || currentLower);
+      await updateDoc(currentResolved.ref, {
+        friends: arrayRemove(targetLower),
+      });
+      if (targetResolved) {
+        await updateDoc(targetResolved.ref, {
+          friends: arrayRemove(currentNameLower),
+        });
+      }
+    }
   } catch (err) {
     console.warn('removeFriend notice:', err);
   }
@@ -1252,33 +1402,35 @@ export async function removeFriend(
  * Block or Unblock a user
  */
 export async function toggleBlockUser(
-  currentUsername: string,
+  currentUsernameOrId: string,
   targetUsername: string,
   currentlyBlocked: boolean
 ): Promise<void> {
-  const currentLower = currentUsername.toLowerCase().trim();
+  const currentLower = currentUsernameOrId.toLowerCase().trim();
   const targetLower = targetUsername.toLowerCase().trim();
-  const userRef = doc(db, 'users', currentLower);
 
   try {
+    const currentResolved = await resolveUserDoc(currentUsernameOrId);
+    if (!currentResolved) return;
+
     if (currentlyBlocked) {
-      // Unblock
-      await updateDoc(userRef, {
+      await updateDoc(currentResolved.ref, {
         blockedUsers: arrayRemove(targetLower),
       });
     } else {
-      // Block: add to blocked and remove from friends
-      await updateDoc(userRef, {
+      const currentNameLower = String(currentResolved.snap.data().usernameLower || currentLower);
+      await updateDoc(currentResolved.ref, {
         blockedUsers: arrayUnion(targetLower),
         friends: arrayRemove(targetLower),
       });
 
-      // Remove current user from target's friends too
       try {
-        const targetRef = doc(db, 'users', targetLower);
-        await updateDoc(targetRef, {
-          friends: arrayRemove(currentLower),
-        });
+        const targetResolved = await resolveUserDoc(targetUsername);
+        if (targetResolved) {
+          await updateDoc(targetResolved.ref, {
+            friends: arrayRemove(currentNameLower),
+          });
+        }
       } catch {
         // Target doc update best effort
       }
@@ -1296,14 +1448,15 @@ export async function createOrGetDirectChatDoc(
   userB: UserProfile
 ): Promise<string> {
   const users = [
-    { id: userA.id.toLowerCase(), name: userA.username, color: userA.avatarColor, url: userA.avatarUrl },
-    { id: userB.id.toLowerCase(), name: userB.username, color: userB.avatarColor, url: userB.avatarUrl },
+    { id: toSafeDocId(userA.id || userA.username), name: userA.username, color: userA.avatarColor || '#4A7DFF', url: userA.avatarUrl || null },
+    { id: toSafeDocId(userB.id || userB.username), name: userB.username, color: userB.avatarColor || '#4A7DFF', url: userB.avatarUrl || null },
   ].sort((a, b) => a.id.localeCompare(b.id));
 
-  const sortedIds = users.map(u => u.id);
-  const sortedNames = users.map(u => u.name);
-  const sortedColors = users.map(u => u.color);
-  const sortedAvatarUrls = users.map(u => u.url);
+  const sortedIds = users.map((u) => u.id);
+  const sortedNames = users.map((u) => u.name);
+  const sortedColors = users.map((u) => u.color);
+  // IMPORTANT: use null instead of undefined inside Firestore arrays
+  const sortedAvatarUrls = users.map((u) => u.url ?? null);
 
   const chatId = `dm-${sortedIds[0]}_${sortedIds[1]}`;
 

@@ -646,7 +646,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                       onClick={handleQuickRegister}
                       className="text-xs text-[#64D2FF] hover:underline font-semibold block cursor-pointer"
                     >
-                      Create new N10 account as "{username}"
+                      Create new N10 account as "{username.trim()}"
                     </button>
                   )}
                 </div>

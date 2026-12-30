@@ -4,7 +4,14 @@ class SoundService {
   private enabled: boolean = true;
 
   constructor() {
-    // AudioContext will be initialized on first user interaction
+    // Load saved sound preference
+    try {
+      const saved = typeof window !== 'undefined' ? window.localStorage.getItem('kai_n10_sound') : null;
+      if (saved === 'false') this.enabled = false;
+      else if (saved === 'true') this.enabled = true;
+    } catch {
+      // Ignore restricted storage errors
+    }
   }
 
   private initContext() {
@@ -18,6 +25,13 @@ class SoundService {
 
   public setEnabled(enabled: boolean) {
     this.enabled = enabled;
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('kai_n10_sound', String(enabled));
+      }
+    } catch {
+      // Ignore restricted storage errors
+    }
   }
 
   public isEnabled() {

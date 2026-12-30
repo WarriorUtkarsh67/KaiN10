@@ -6,7 +6,7 @@ import { CreatorBadge } from './CreatorBadge';
 import { StickerPicker } from './StickerPicker';
 import { MessageAttachment } from './MessageAttachment';
 import { MessageActionBar, ReactionPills, MessageReadInfoModal, getMessageReaders } from './MessageActions';
-import { uploadChatMedia, detectMediaType, formatFileSize, MAX_CHAT_MEDIA_BYTES } from '../lib/appwrite';
+import { uploadChatMedia, detectMediaType, formatFileSize, getChatMediaUrl, MAX_CHAT_MEDIA_BYTES } from '../lib/appwrite';
 
 interface PublicRoomProps {
   currentUser: UserProfile;
@@ -101,8 +101,18 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
     return () => {
       if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  // Revoke any active preview object URL on unmount or replacement
+  useEffect(() => {
+    return () => {
+      if (selectedImagePreview) {
+        URL.revokeObjectURL(selectedImagePreview);
+      }
+    };
+  }, [selectedImagePreview]);
 
   const clearLongPress = () => {
     if (longPressTimerRef.current) {
@@ -147,7 +157,8 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
   };
 
   const handleCopyMessage = (msg: ChatMessage) => {
-    const content = msg.text || msg.sticker || msg.imageUrl || msg.attachmentUrl || '';
+    const mediaUrl = msg.fileId ? getChatMediaUrl(msg.fileId) : '';
+    const content = msg.text || msg.sticker || mediaUrl || msg.imageUrl || msg.attachmentUrl || msg.fileName || '';
     if (!content) return;
     navigator.clipboard?.writeText(content).catch(() => {});
     setCopiedMsgId(msg.id);
@@ -190,8 +201,15 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' });
   };
 
+  const lastMsgIdRef = useRef<string | null>(null);
   useEffect(() => {
-    scrollToBottom();
+    const newestId = messages.length > 0 ? messages[messages.length - 1].id : null;
+    if (newestId && newestId !== lastMsgIdRef.current) {
+      scrollToBottom(lastMsgIdRef.current !== null);
+      lastMsgIdRef.current = newestId;
+    } else if (!newestId) {
+      lastMsgIdRef.current = null;
+    }
   }, [messages]);
 
   // Handle Mute Countdown
@@ -407,10 +425,13 @@ export const PublicRoom: React.FC<PublicRoomProps> = ({
           const showAvatar =
             index === 0 || messages[index - 1].senderId !== msg.senderId;
 
-          const formattedTime = new Date(msg.createdAt).toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-          });
+          const parsedDate = new Date(msg.createdAt);
+          const formattedTime = !isNaN(parsedDate.getTime())
+            ? parsedDate.toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              })
+            : '';
 
           const msgAuthorIsCreator = isCreator(msg.senderName);
           const isBlocked = (currentUser.blockedUsers || [])

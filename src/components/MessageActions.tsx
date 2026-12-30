@@ -283,7 +283,17 @@ export const MessageReadInfoModal: React.FC<MessageReadInfoModalProps> = ({
       ? message.text
       : message.sticker
       ? `${message.sticker} Sticker`
-      : message.imageUrl || message.attachmentUrl
+      : message.type === 'video' || message.attachmentType === 'video'
+      ? 'Video attachment'
+      : message.type === 'file' || message.attachmentType === 'file'
+      ? message.fileName
+        ? `File: ${message.fileName}`
+        : 'File attachment'
+      : message.type === 'image' ||
+        message.attachmentType === 'image' ||
+        message.imageUrl ||
+        message.attachmentUrl ||
+        message.fileId
       ? 'Image attachment'
       : 'Message'
     : '';

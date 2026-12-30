@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Users, Search, MessageSquare, UserPlus, Check } from 'lucide-react';
 import { AppTab, DirectConversation, UserProfile, FriendRequest, isCreator, isUserTrulyOnline } from '../types';
@@ -39,10 +39,18 @@ export const DesktopMiddleList: React.FC<DesktopMiddleListProps> = ({
 }) => {
   const [memberFilter, setMemberFilter] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
 
   const showNotification = (msg: string) => {
     setNotice(msg);
-    setTimeout(() => setNotice(null), 3000);
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), 3000);
   };
 
   if (currentTab === 'chats') {

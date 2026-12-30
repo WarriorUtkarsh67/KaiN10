@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   LogOut,
@@ -112,6 +112,19 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
   const [isUploading, setIsUploading] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isEditingBio && currentUser.bio !== undefined) {
+      setBioInput(currentUser.bio || 'Class 10 active student. Focused on STEM.');
+    }
+  }, [currentUser.bio, isEditingBio]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const initials = currentUser.username
     .split(' ')
@@ -122,7 +135,8 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
 
   const showToast = (msg: string) => {
     setStatusNotice(msg);
-    setTimeout(() => setStatusNotice(null), 3000);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setStatusNotice(null), 3000);
   };
 
   const handleToggleSound = () => {
@@ -274,6 +288,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
       await deleteUserAccountFromFirestore(currentUser.id, currentUser.username);
       try {
         localStorage.removeItem('kai_n10_user');
+        localStorage.removeItem('kai_n10_session_id');
         localStorage.removeItem(`kai_sent_reqs_${currentUser.username}`);
         localStorage.removeItem(`kai_sent_reqs_${currentUser.id}`);
       } catch {}

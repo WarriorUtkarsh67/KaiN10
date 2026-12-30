@@ -6,7 +6,7 @@ import { CreatorBadge } from './CreatorBadge';
 import { StickerPicker } from './StickerPicker';
 import { MessageAttachment } from './MessageAttachment';
 import { MessageActionBar, ReactionPills, MessageReadInfoModal, getMessageReaders } from './MessageActions';
-import { uploadChatMedia, detectMediaType, formatFileSize, MAX_CHAT_MEDIA_BYTES } from '../lib/appwrite';
+import { uploadChatMedia, detectMediaType, formatFileSize, getChatMediaUrl, MAX_CHAT_MEDIA_BYTES } from '../lib/appwrite';
 
 interface DirectChatRoomProps {
   conversation: DirectConversation;
@@ -108,8 +108,18 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     return () => {
       if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  // Revoke any active preview object URL on unmount or replacement
+  useEffect(() => {
+    return () => {
+      if (selectedImagePreview) {
+        URL.revokeObjectURL(selectedImagePreview);
+      }
+    };
+  }, [selectedImagePreview]);
 
   const clearLongPress = () => {
     if (longPressTimerRef.current) {
@@ -153,7 +163,8 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   };
 
   const handleCopyMessage = (msg: ChatMessage) => {
-    const content = msg.text || msg.sticker || msg.imageUrl || msg.attachmentUrl || '';
+    const mediaUrl = msg.fileId ? getChatMediaUrl(msg.fileId) : '';
+    const content = msg.text || msg.sticker || mediaUrl || msg.imageUrl || msg.attachmentUrl || msg.fileName || '';
     if (!content) return;
     navigator.clipboard?.writeText(content).catch(() => {});
     setCopiedMsgId(msg.id);
@@ -190,12 +201,21 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     }
   };
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  const lastMsgIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    lastMsgIdRef.current = null;
+  }, [conversation.id]);
 
   useEffect(() => {
-    scrollToBottom();
+    const newestId = messages.length > 0 ? messages[messages.length - 1].id : null;
+    if (newestId && newestId !== lastMsgIdRef.current) {
+      messagesEndRef.current?.scrollIntoView({
+        behavior: lastMsgIdRef.current !== null ? 'smooth' : 'auto',
+      });
+      lastMsgIdRef.current = newestId;
+    } else if (!newestId) {
+      lastMsgIdRef.current = null;
+    }
   }, [messages]);
 
   // Handle Mute Countdown
@@ -472,10 +492,13 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
 
         {messages.map((msg, index) => {
           const isMine = msg.senderId === currentUser.id || msg.senderName === currentUser.username;
-          const formattedTime = new Date(msg.createdAt).toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-          });
+          const parsedDate = new Date(msg.createdAt);
+          const formattedTime = !isNaN(parsedDate.getTime())
+            ? parsedDate.toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              })
+            : '';
 
           const canDelete = Boolean(
             onDeleteMessage && (isMine || isCreator(currentUser.username))

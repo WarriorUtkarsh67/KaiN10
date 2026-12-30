@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'motion/react';
 import {
   Search,
@@ -47,10 +47,18 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
   const [friendSearchQuery, setFriendSearchQuery] = useState('');
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
 
   const showNotice = (msg: string) => {
     setActionNotice(msg);
-    setTimeout(() => setActionNotice(null), 3500);
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setActionNotice(null), 3500);
   };
 
   // Filter conversations
@@ -387,14 +395,11 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                       ) : sentRequests.map((s) => s.toLowerCase()).includes(user.username.toLowerCase()) ? (
                         <button
                           type="button"
-                          onClick={() => {
-                            onStartChatWithUser(user);
-                            setActiveSubView('chats');
-                          }}
+                          onClick={() => showNotice(`Friend request already sent to ${user.username}.`)}
                           className="px-3 py-1.5 rounded-full bg-[#30D158]/15 border border-[#30D158]/35 text-[#30D158] text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                         >
                           <Check className="w-3 h-3" />
-                          <span>DM</span>
+                          <span>Added</span>
                         </button>
                       ) : (
                         <button
