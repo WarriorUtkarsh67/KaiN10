@@ -213,7 +213,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
           onClick={() => !uploading && onClose()}
-          className="fixed inset-0 z-[9990] h-dvh w-screen bg-black/65 backdrop-blur-md flex items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-[9990] bg-black/65 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-hidden"
         >
           <motion.form
             onSubmit={handlePost}
@@ -747,94 +747,97 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22 }}
           onClick={onClose}
-          className="fixed inset-0 z-[9990] h-dvh w-screen bg-[#06060A]/94 backdrop-blur-2xl flex items-center justify-center px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-4 overflow-hidden"
+          className="fixed inset-0 z-[9990] bg-[#06060A]/94 backdrop-blur-2xl flex items-center justify-center px-2 py-2 sm:p-4 overflow-hidden"
         >
           <motion.div
             key="moment-viewer-card"
-            initial={{ opacity: 0, scale: 0.88, y: 24, filter: 'blur(10px)' }}
+            initial={{ opacity: 0, scale: 0.9, y: 20, filter: 'blur(10px)' }}
             animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, scale: 0.92, y: 18, filter: 'blur(8px)' }}
+            exit={{ opacity: 0, scale: 0.94, y: 14, filter: 'blur(8px)' }}
             transition={{ type: 'spring', stiffness: 360, damping: 29, mass: 0.9 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[430px] h-full max-h-[760px] rounded-[24px] sm:rounded-[28px] overflow-hidden border border-white/22 bg-black flex flex-col shadow-[0_28px_90px_rgba(0,0,0,0.82)]"
+            className="relative w-full max-w-[430px] h-full min-h-0 max-h-full sm:max-h-[760px] rounded-[24px] sm:rounded-[28px] overflow-hidden border border-white/22 bg-black flex flex-col shadow-[0_28px_90px_rgba(0,0,0,0.82)]"
           >
-            {/* Segmented Progress Bars */}
-            <div className="absolute top-3 left-3.5 right-3.5 z-30 flex gap-1.5 pointer-events-none">
-              {group.stories.map((s, i) => (
-                <div key={s.id} className="flex-1 h-[3px] rounded-full bg-white/25 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)]"
-                    style={{
-                      width: i < safeIndex ? '100%' : i === safeIndex ? `${progress}%` : '0%',
-                      transition: i === safeIndex ? 'width 50ms linear' : 'none',
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-
-            {/* Header */}
-            <div className="absolute top-6 left-3.5 right-3.5 z-30 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div
-                  className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white overflow-hidden glass-avatar-ring shrink-0"
-                  style={{ backgroundColor: group.authorAvatarColor }}
-                >
-                  {group.authorAvatarUrl ? (
-                    <img src={group.authorAvatarUrl} alt={group.authorName} className="w-full h-full object-cover" />
-                  ) : (
-                    group.authorName.slice(0, 1).toUpperCase()
-                  )}
-                </div>
-                <div className="min-w-0 drop-shadow-[0_1px_6px_rgba(0,0,0,0.7)]">
-                  <p className="text-sm font-semibold text-white truncate">{group.authorName}</p>
-                  <p className="text-[11px] text-white/80">
-                    {formatRelativeTime(story.createdAt)}
-                    {isPaused ? ' · Paused' : ''}
-                  </p>
-                </div>
+            {/* Top Bar: Segmented Progress + Header (normal flex flow so nothing overlaps or clips) */}
+            <div className="shrink-0 bg-black/85 backdrop-blur-xl border-b border-white/10 px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 space-y-2.5 z-30">
+              {/* Segmented Progress Bars */}
+              <div className="flex gap-1.5 pointer-events-none">
+                {group.stories.map((s, i) => (
+                  <div key={s.id} className="flex-1 h-[3px] rounded-full bg-white/25 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)]"
+                      style={{
+                        width: i < safeIndex ? '100%' : i === safeIndex ? `${progress}%` : '0%',
+                        transition: i === safeIndex ? 'width 50ms linear' : 'none',
+                      }}
+                    />
+                  </div>
+                ))}
               </div>
 
-              <div className="flex items-center gap-1.5">
-                {story.type !== 'video' && (
+              {/* Header */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white overflow-hidden glass-avatar-ring shrink-0"
+                    style={{ backgroundColor: group.authorAvatarColor }}
+                  >
+                    {group.authorAvatarUrl ? (
+                      <img src={group.authorAvatarUrl} alt={group.authorName} className="w-full h-full object-cover" />
+                    ) : (
+                      group.authorName.slice(0, 1).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-white truncate">{group.authorName}</p>
+                    <p className="text-[11px] text-white/75 truncate">
+                      {formatRelativeTime(story.createdAt)}
+                      {isPaused ? ' · Paused' : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {story.type !== 'video' && (
+                    <button
+                      type="button"
+                      onClick={() => setIsPaused((p) => !p)}
+                      className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center cursor-pointer"
+                      aria-label={isPaused ? 'Resume moment' : 'Pause moment'}
+                    >
+                      {isPaused ? <Play className="w-3.5 h-3.5 ml-0.5" /> : <Pause className="w-3.5 h-3.5" />}
+                    </button>
+                  )}
+                  {story.type === 'image' && (
+                    <button
+                      type="button"
+                      onClick={() => setFillMode((v) => !v)}
+                      className="px-2.5 h-8 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white border border-white/15 cursor-pointer whitespace-nowrap"
+                      title={fillMode ? 'Show complete photo' : 'Fill frame'}
+                    >
+                      {fillMode ? 'Fit' : 'Fill'}
+                    </button>
+                  )}
+                  {canDelete && (
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={handleDeleteCurrent}
+                      className="w-8 h-8 rounded-full bg-white/10 hover:bg-[#FF453A]/75 text-white border border-white/15 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                      aria-label="Delete moment"
+                    >
+                      {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => setIsPaused((p) => !p)}
-                    className="w-8 h-8 rounded-full bg-black/45 hover:bg-black/75 text-white border border-white/15 flex items-center justify-center cursor-pointer backdrop-blur-md"
-                    aria-label={isPaused ? 'Resume moment' : 'Pause moment'}
+                    onClick={onClose}
+                    className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center cursor-pointer"
+                    aria-label="Close moment viewer"
                   >
-                    {isPaused ? <Play className="w-3.5 h-3.5 ml-0.5" /> : <Pause className="w-3.5 h-3.5" />}
+                    <X className="w-4 h-4" />
                   </button>
-                )}
-                {story.type === 'image' && (
-                  <button
-                    type="button"
-                    onClick={() => setFillMode((v) => !v)}
-                    className="px-2.5 h-8 rounded-full bg-black/45 hover:bg-black/75 text-[11px] font-semibold text-white/95 border border-white/15 cursor-pointer backdrop-blur-md"
-                    title={fillMode ? 'Show complete photo' : 'Fill frame'}
-                  >
-                    {fillMode ? 'Fit' : 'Fill'}
-                  </button>
-                )}
-                {canDelete && (
-                  <button
-                    type="button"
-                    disabled={deleting}
-                    onClick={handleDeleteCurrent}
-                    className="w-8 h-8 rounded-full bg-black/45 hover:bg-[#FF453A]/75 text-white border border-white/15 flex items-center justify-center cursor-pointer backdrop-blur-md disabled:opacity-40"
-                    aria-label="Delete moment"
-                  >
-                    {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="w-8 h-8 rounded-full bg-black/45 hover:bg-black/75 text-white border border-white/15 flex items-center justify-center cursor-pointer backdrop-blur-md"
-                  aria-label="Close moment viewer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                </div>
               </div>
             </div>
 
@@ -981,11 +984,11 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
 
               {/* Live non-heart reaction pills */}
               {otherReactionEntries.length > 0 && (
-                <div className="absolute top-[74px] left-3.5 z-30 flex items-center gap-1.5 flex-wrap pointer-events-none">
+                <div className="absolute top-3 left-3.5 z-30 flex items-center gap-1.5 flex-wrap pointer-events-none">
                   {otherReactionEntries.map(([emoji, users]) => (
                     <span
                       key={emoji}
-                      className="px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-[11px] text-white font-semibold flex items-center gap-1"
+                      className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[11px] text-white font-semibold flex items-center gap-1"
                     >
                       <span>{emoji}</span>
                       <span>{(users as string[]).length}</span>
@@ -1007,7 +1010,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
             </div>
 
             {/* Footer: Likes, Reactions, Reply, or Author Insights */}
-            <div className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-black/88 backdrop-blur-xl border-t border-white/12 space-y-2 z-30">
+            <div className="shrink-0 px-3 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-black/92 backdrop-blur-xl border-t border-white/12 space-y-2 z-30">
               {isOwn ? (
                 <div className="space-y-2">
                   <div className="flex items-center gap-2">
@@ -1015,9 +1018,9 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                       type="button"
                       whileTap={{ scale: 0.96 }}
                       onClick={() => setShowViewers((v) => !v)}
-                      className="flex-1 py-2 px-3 rounded-full bg-white/10 hover:bg-white/16 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer"
+                      className="flex-1 min-h-[42px] py-2 px-4 rounded-full bg-white/12 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
                     >
-                      <Eye className="w-4 h-4 text-[#64D2FF]" />
+                      <Eye className="w-4 h-4 text-[#64D2FF] shrink-0" />
                       <span>
                         {viewerEntries.length} view{viewerEntries.length === 1 ? '' : 's'}
                       </span>
@@ -1026,15 +1029,15 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                       type="button"
                       whileTap={{ scale: 0.88 }}
                       onClick={() => handleToggleLike()}
-                      className={`px-3.5 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`min-h-[42px] px-4 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
                         likedByMe
                           ? 'bg-[#FF375F]/22 border-[#FF375F]/50 text-[#FF6B8A]'
-                          : 'bg-white/10 hover:bg-white/16 border-white/15 text-white'
+                          : 'bg-white/12 hover:bg-white/20 border-white/15 text-white'
                       }`}
                       aria-label={likedByMe ? 'Unlike moment' : 'Like moment'}
                     >
                       <Heart
-                        className={`w-4 h-4 transition-transform ${
+                        className={`w-4 h-4 transition-transform shrink-0 ${
                           likedByMe ? 'fill-[#FF375F] text-[#FF375F]' : ''
                         }`}
                       />
@@ -1198,7 +1201,7 @@ export const StoriesStrip: React.FC<StoriesStripProps> = ({
   );
 
   return (
-    <div className="flex items-center gap-3 overflow-x-auto no-scrollbar px-3.5 py-2.5 border-b border-white/10 shrink-0">
+    <div className="flex items-center gap-3 overflow-x-auto no-scrollbar px-3.5 py-3 border-b border-white/10 shrink-0">
       {/* Your Moment */}
       <motion.button
         type="button"
