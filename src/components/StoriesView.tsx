@@ -125,6 +125,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
     setPreviewUrl(URL.createObjectURL(picked));
     setMode('media');
     setError(null);
+    e.target.value = '';
   };
 
   const handlePost = async (e: React.FormEvent) => {
@@ -269,16 +270,28 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
               ) : (
                 <div className="space-y-3">
                   {previewUrl && file ? (
-                    <div className="relative rounded-[18px] overflow-hidden bg-black border border-white/20">
+                    <div className="relative rounded-[18px] overflow-hidden bg-black border border-white/20 flex items-center justify-center min-h-[200px] max-h-[52dvh]">
                       {detectMediaType(file) === 'video' ? (
-                        <video src={previewUrl} controls className="w-full max-h-60 object-contain" />
+                        <video src={previewUrl} controls className="w-full max-h-[50dvh] object-contain" />
                       ) : (
-                        <img src={previewUrl} alt="Story preview" className="w-full max-h-60 object-cover" />
+                        <>
+                          <img
+                            src={previewUrl}
+                            alt=""
+                            aria-hidden="true"
+                            className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-50 pointer-events-none"
+                          />
+                          <img
+                            src={previewUrl}
+                            alt="Story preview"
+                            className="relative z-10 w-full max-h-[50dvh] object-contain"
+                          />
+                        </>
                       )}
                       <button
                         type="button"
                         onClick={() => fileRef.current?.click()}
-                        className="absolute bottom-2 right-2 px-3 py-1 rounded-full bg-black/65 text-white text-xs font-medium border border-white/20 cursor-pointer"
+                        className="absolute bottom-2 right-2 z-20 px-3 py-1 rounded-full bg-black/65 hover:bg-black/80 text-white text-xs font-medium border border-white/20 cursor-pointer"
                       >
                         Change
                       </button>
@@ -362,6 +375,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   const [showViewers, setShowViewers] = useState(false);
   const [progress, setProgress] = useState(0);
   const [sendingReply, setSendingReply] = useState(false);
+  const [fillMode, setFillMode] = useState(false);
 
   const story = group?.stories[index] || null;
 
@@ -466,6 +480,16 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {story.type === 'image' && (
+              <button
+                type="button"
+                onClick={() => setFillMode((v) => !v)}
+                className="px-2.5 h-8 rounded-full bg-black/45 hover:bg-black/70 text-[11px] font-semibold text-white/90 border border-white/15 cursor-pointer"
+                title={fillMode ? 'Show complete photo' : 'Fill frame'}
+              >
+                {fillMode ? 'Fit' : 'Fill'}
+              </button>
+            )}
             {canDelete && (
               <button
                 type="button"
@@ -492,7 +516,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
         </div>
 
         {/* Content */}
-        <div className="relative flex-1 flex items-center justify-center">
+        <div className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden bg-black">
           {story.type === 'text' ? (
             <div
               className="w-full h-full flex items-center justify-center p-8 text-center"
@@ -512,7 +536,21 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
               className="w-full h-full object-contain bg-black"
             />
           ) : (
-            <img src={mediaUrl} alt={story.caption || 'Story'} className="w-full h-full object-cover" />
+            <>
+              {!fillMode && (
+                <img
+                  src={mediaUrl}
+                  alt=""
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-45 pointer-events-none"
+                />
+              )}
+              <img
+                src={mediaUrl}
+                alt={story.caption || 'Story'}
+                className={`relative z-10 w-full h-full ${fillMode ? 'object-cover' : 'object-contain'}`}
+              />
+            </>
           )}
 
           {/* Tap nav zones */}
