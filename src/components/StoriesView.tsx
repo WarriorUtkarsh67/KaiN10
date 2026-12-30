@@ -122,7 +122,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
 
   useBackHandler(open, () => {
     if (!uploading) onClose();
-  });
+  }, 'new-moment');
 
   useEffect(() => {
     return () => {
@@ -639,8 +639,8 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   const canDelete = story ? isOwn || isCreator(currentUser.username) : false;
 
   // Register viewer before activity sheet so Back closes the sheet first, then the viewer
-  useBackHandler(Boolean(group && story), onClose);
-  useBackHandler(Boolean(group && story && isOwn && showViewers), () => setShowViewers(false));
+  useBackHandler(Boolean(group && story), onClose, 'moment');
+  useBackHandler(Boolean(group && story && isOwn && showViewers), () => setShowViewers(false), 'activity');
   const mediaUrl = story?.fileId ? getChatMediaUrl(story.fileId) : '';
   const viewerEntries = story
     ? Object.entries(story.viewers || {}).filter(

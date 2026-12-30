@@ -14,7 +14,7 @@ import { UserProfileCardModal } from './components/UserProfileCardModal';
 import { LiquidBackground } from './components/LiquidBackground';
 import { sound } from './utils/sound';
 import { AppPreferences, loadAppPreferences } from './utils/preferences';
-import { useBackHandler } from './utils/backHistory';
+import { useBackHandler, useRootBackGuard } from './utils/backHistory';
 import {
   publishDirectMessage,
   subscribeToDirectMessages,
@@ -127,6 +127,8 @@ export default function App() {
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [selectedProfileUser, setSelectedProfileUser] = useState<UserProfile | null>(null);
   const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPreferences());
+  const [showExitHint, setShowExitHint] = useState(false);
+  const exitHintTimerRef = useRef<number | null>(null);
   const tabHistoryRef = useRef<AppTab[]>([]);
 
   const handleSelectTab = useCallback(
@@ -142,17 +144,42 @@ export default function App() {
     [currentTab]
   );
 
-  // Browser / hardware Back button navigates inside kai-chat instead of exiting the site
-  useBackHandler(Boolean(currentUser) && currentTab !== 'chats', () => {
-    const prevTab = tabHistoryRef.current.pop();
-    setCurrentTab(prevTab || 'chats');
+  // Guard the root screen against accidental single-tap phone Back exits
+  useRootBackGuard(() => {
+    setShowExitHint(true);
+    if (exitHintTimerRef.current) window.clearTimeout(exitHintTimerRef.current);
+    exitHintTimerRef.current = window.setTimeout(() => setShowExitHint(false), 2400);
   });
-  useBackHandler(Boolean(currentUser) && currentTab === 'chats' && Boolean(activeChatId), () => {
-    setActiveChatId(null);
-  });
-  useBackHandler(Boolean(selectedProfileUser), () => {
-    setSelectedProfileUser(null);
-  });
+
+  useEffect(() => {
+    return () => {
+      if (exitHintTimerRef.current) window.clearTimeout(exitHintTimerRef.current);
+    };
+  }, []);
+
+  // Phone / browser Back button navigates inside kai-chat instead of closing the browser
+  useBackHandler(
+    Boolean(currentUser) && currentTab !== 'chats',
+    () => {
+      const prevTab = tabHistoryRef.current.pop();
+      setCurrentTab(prevTab || 'chats');
+    },
+    currentTab === 'stories' ? 'moments' : currentTab
+  );
+  useBackHandler(
+    Boolean(currentUser) && currentTab === 'chats' && Boolean(activeChatId),
+    () => {
+      setActiveChatId(null);
+    },
+    'chat'
+  );
+  useBackHandler(
+    Boolean(selectedProfileUser),
+    () => {
+      setSelectedProfileUser(null);
+    },
+    'user'
+  );
 
   // 3. Real Users from Firestore (NO fake dummy contacts)
   const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
@@ -978,6 +1005,24 @@ export default function App() {
               onStartChat={handleStartChatWithUser}
               sentRequests={sentFriendRequests}
             />
+          )}
+        </AnimatePresence>
+
+        {/* Double-back exit hint (phone Back button guard on home screen) */}
+        <AnimatePresence>
+          {showExitHint && (
+            <motion.div
+              key="exit-back-hint"
+              initial={{ opacity: 0, y: 16, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 10, scale: 0.96 }}
+              transition={{ duration: 0.18 }}
+              role="status"
+              aria-live="polite"
+              className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[10000] pointer-events-none px-4 py-2 rounded-full bg-[#14141F]/92 backdrop-blur-xl border border-white/20 shadow-[0_12px_36px_rgba(0,0,0,0.6)] text-xs font-medium text-white whitespace-nowrap"
+            >
+              Press back again to exit
+            </motion.div>
           )}
         </AnimatePresence>
       </div>
