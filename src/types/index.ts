@@ -1,4 +1,4 @@
-export type AppTab = 'chats' | 'stories' | 'me';
+export type AppTab = 'chats' | 'stories' | 'me' | 'settings';
 
 export interface UserProfile {
   id: string;

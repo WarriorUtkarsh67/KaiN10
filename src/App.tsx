@@ -5,6 +5,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { ChatsTab } from './components/ChatsTab';
 import { DirectChatRoom } from './components/DirectChatRoom';
 import { MeProfileTab } from './components/MeProfileTab';
+import { SettingsTab } from './components/SettingsTab';
 import { StoriesTab, groupStoriesByAuthor } from './components/StoriesView';
 import { DesktopSidebar } from './components/DesktopSidebar';
 import { DesktopMiddleList } from './components/DesktopMiddleList';
@@ -12,6 +13,7 @@ import { MobileBottomNav } from './components/MobileBottomNav';
 import { UserProfileCardModal } from './components/UserProfileCardModal';
 import { LiquidBackground } from './components/LiquidBackground';
 import { sound } from './utils/sound';
+import { AppPreferences, loadAppPreferences } from './utils/preferences';
 import {
   publishDirectMessage,
   subscribeToDirectMessages,
@@ -123,6 +125,7 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState<AppTab>('chats');
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [selectedProfileUser, setSelectedProfileUser] = useState<UserProfile | null>(null);
+  const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPreferences());
 
   // 3. Real Users from Firestore (NO fake dummy contacts)
   const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
@@ -338,11 +341,16 @@ export default function App() {
     sound.playSend();
   };
 
-  // Real Presence: keep heartbeat active while logged in using stable doc ID
+  // Real Presence: keep heartbeat active while logged in and online status is enabled
   useEffect(() => {
     if (!currentUser?.id) return;
 
     const userId = currentUser.id;
+    if (!appPrefs.showOnlineStatus) {
+      setUserPresence(userId, false);
+      return;
+    }
+
     sendHeartbeat(userId);
 
     const interval = setInterval(() => {
@@ -367,7 +375,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, appPrefs.showOnlineStatus]);
 
   // Shared session cleanup for logout and account deletion
   const performLogout = async (skipPresence: boolean) => {
@@ -800,6 +808,15 @@ export default function App() {
                       onAccountDeleted={handleAccountDeleted}
                     />
                   )}
+
+                  {currentTab === 'settings' && (
+                    <SettingsTab
+                      currentUser={currentUser}
+                      onOpenProfile={() => setCurrentTab('me')}
+                      onLogout={handleLogout}
+                      onPreferencesChange={setAppPrefs}
+                    />
+                  )}
                 </motion.div>
               </AnimatePresence>
             </div>
@@ -889,6 +906,15 @@ export default function App() {
                     onUpdateUser={handleUpdateUser}
                     onLogout={handleLogout}
                     onAccountDeleted={handleAccountDeleted}
+                  />
+                )}
+
+                {currentTab === 'settings' && (
+                  <SettingsTab
+                    currentUser={currentUser}
+                    onOpenProfile={() => setCurrentTab('me')}
+                    onLogout={handleLogout}
+                    onPreferencesChange={setAppPrefs}
                   />
                 )}
               </motion.div>

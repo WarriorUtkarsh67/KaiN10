@@ -20,7 +20,7 @@ import {
   formatRelativeTime,
   isCreator,
 } from '../types';
-import { getChatMediaUrl, uploadChatMedia, detectMediaType, MAX_CHAT_MEDIA_BYTES } from '../lib/appwrite';
+import { getChatMediaUrl, uploadChatMedia, detectMediaType, MAX_CHAT_MEDIA_BYTES, logMediaUploadError } from '../lib/appwrite';
 import {
   publishStory,
   markStoryViewed,
@@ -164,8 +164,8 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
       onClose();
-    } catch {
-      setError('Upload failed — try again.');
+    } catch (err) {
+      setError(logMediaUploadError('story', err));
     } finally {
       setUploading(false);
     }

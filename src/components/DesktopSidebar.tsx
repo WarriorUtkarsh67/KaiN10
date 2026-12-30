@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { MessageSquare, User, LogOut, CircleDashed } from 'lucide-react';
+import { MessageSquare, User, LogOut, CircleDashed, Settings } from 'lucide-react';
 import { AppTab, UserProfile, isCreator } from '../types';
 import { KaiChatLogo } from './KaiChatLogo';
 import { CreatorBadge } from './CreatorBadge';
@@ -62,6 +62,11 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
       id: 'me',
       label: 'Profile',
       icon: <User className="w-4 h-4" />,
+    },
+    {
+      id: 'settings',
+      label: 'Settings',
+      icon: <Settings className="w-4 h-4" />,
     },
   ];
 

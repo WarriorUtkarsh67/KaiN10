@@ -38,6 +38,7 @@ import {
   isCreator,
 } from '../types';
 import { CreatorBadge } from './CreatorBadge';
+import { AppPreferences, loadAppPreferences } from '../utils/preferences';
 import { StickerPicker } from './StickerPicker';
 import { MessageAttachment } from './MessageAttachment';
 import { VoiceNoteRecorder } from './VoiceNoteRecorder';
@@ -60,6 +61,7 @@ import {
   formatFileSize,
   getChatMediaUrl,
   MAX_CHAT_MEDIA_BYTES,
+  logMediaUploadError,
 } from '../lib/appwrite';
 import {
   editDirectMessage,
@@ -134,9 +136,20 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   });
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
 
+  const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPreferences());
+
+  useEffect(() => {
+    const handlePrefs = (ev: Event) => {
+      const detail = (ev as CustomEvent<AppPreferences>).detail;
+      setAppPrefs(detail || loadAppPreferences());
+    };
+    window.addEventListener('kai-prefs-changed', handlePrefs);
+    return () => window.removeEventListener('kai-prefs-changed', handlePrefs);
+  }, []);
+
   const [wallpaperId, setWallpaperId] = useState<string>(() => {
     try {
-      return localStorage.getItem(`kai_wall_${conversation.id}`) || 'default';
+      return localStorage.getItem(`kai_wall_${conversation.id}`) || loadAppPreferences().defaultWallpaperId || 'default';
     } catch {
       return 'default';
     }
@@ -149,10 +162,10 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     }
   });
 
-  // Reload per-chat local preferences when switching conversations
+  // Reload per-chat local preferences when switching conversations or global prefs change
   useEffect(() => {
     try {
-      setWallpaperId(localStorage.getItem(`kai_wall_${conversation.id}`) || 'default');
+      setWallpaperId(localStorage.getItem(`kai_wall_${conversation.id}`) || appPrefs.defaultWallpaperId || 'default');
       setIsChatMuted(localStorage.getItem(`kai_mute_${conversation.id}`) === '1');
     } catch {}
     setReplyingTo(null);
@@ -161,13 +174,14 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     setSearchTerm('');
     setMenuOpen(false);
     setRecordingVoice(false);
-  }, [conversation.id]);
+  }, [conversation.id, appPrefs.defaultWallpaperId]);
 
   // Typing indicator broadcast (debounced >= 1.5s)
   const typingTimeoutRef = useRef<number | null>(null);
   const lastTypingPingRef = useRef<number>(0);
 
   const notifyTyping = (text: string) => {
+    if (!appPrefs.typingIndicators) return;
     const now = Date.now();
     if (!text.trim()) {
       if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
@@ -245,9 +259,9 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     return true;
   });
 
-  // Mark unread messages as read automatically
+  // Mark unread messages as read automatically (respects Read Receipts setting)
   useEffect(() => {
-    if (!onMarkRead || messages.length === 0) return;
+    if (!onMarkRead || !appPrefs.readReceipts || messages.length === 0) return;
     const userKey = currentUser.username.trim().toLowerCase();
 
     const flushUnread = () => {
@@ -272,7 +286,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     flushUnread();
     document.addEventListener('visibilitychange', flushUnread);
     return () => document.removeEventListener('visibilitychange', flushUnread);
-  }, [messages, conversation.id, currentUser.id, currentUser.username, onMarkRead]);
+  }, [messages, conversation.id, currentUser.id, currentUser.username, onMarkRead, appPrefs.readReceipts]);
 
   useEffect(() => {
     return () => {
@@ -481,8 +495,8 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
           ? new Date(Date.now() + conversation.disappearingHours * 3600000).toISOString()
           : undefined,
       });
-    } catch {
-      showToast('Upload failed — try again.', true);
+    } catch (err) {
+      showToast(logMediaUploadError('voice-note', err), true);
     } finally {
       setIsUploadingFile(false);
       setUploadProgress(0);
@@ -529,8 +543,8 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
           attachmentType: mediaType === 'call' ? undefined : mediaType,
           attachmentName: selectedFile.name,
         };
-      } catch {
-        showToast('Upload failed — try again.', true);
+      } catch (err) {
+        showToast(logMediaUploadError('chat-media', err), true);
         setIsUploadingFile(false);
         setUploadProgress(0);
         return;

@@ -1,7 +1,7 @@
 import { Client, Storage, ID } from 'appwrite';
 
 const APPWRITE_ENDPOINT = 'https://sgp.cloud.appwrite.io/v1';
-const APPWRITE_PROJECT_ID = '6b33bf72000580a5cae8';
+const APPWRITE_PROJECT_ID = '6b3503250027f7977392';
 
 export const CHAT_MEDIA_BUCKET_ID = 'chat-media';
 export const MAX_CHAT_MEDIA_BYTES = 20 * 1024 * 1024; // 20 MB
@@ -89,3 +89,43 @@ export async function uploadChatMedia(file, onProgress) {
 
   return uploaded;
 }
+
+/**
+ * Logs a storage/upload error cleanly without exposing the Project ID,
+ * and returns a short, safe user-facing error message.
+ * @param {string} context
+ * @param {any} err
+ * @returns {string}
+ */
+export function logMediaUploadError(context, err) {
+  const code = err?.code;
+  const type = err?.type;
+  const rawMsg = typeof err?.message === 'string' ? err.message : '';
+  const safeMsg = APPWRITE_PROJECT_ID
+    ? rawMsg.split(APPWRITE_PROJECT_ID).join('[redacted]')
+    : rawMsg;
+
+  console.warn(`[media-upload:${context}]`, {
+    code,
+    type,
+    message: safeMsg || 'Unknown upload error',
+  });
+
+  if (type === 'general_unknown_origin' || code === 403) {
+    if (type === 'general_unknown_origin') {
+      return 'Upload failed — try again. (This app domain needs to be added as a Web platform in Appwrite.)';
+    }
+    return 'Upload failed — try again. (Permission denied on the chat-media bucket.)';
+  }
+  if (type === 'storage_bucket_not_found' || code === 404) {
+    return "Upload failed — try again. (Storage bucket 'chat-media' was not found.)";
+  }
+  if (code === 401) {
+    return 'Upload failed — try again. (Allow guest Create/Read access on the chat-media bucket.)';
+  }
+  if (rawMsg.includes('20 MB')) {
+    return 'File exceeds the 20 MB limit.';
+  }
+  return 'Upload failed — try again.';
+}
+

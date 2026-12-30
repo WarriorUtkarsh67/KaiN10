@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { MessageSquare, User, CircleDashed } from 'lucide-react';
+import { MessageSquare, User, CircleDashed, Settings } from 'lucide-react';
 import { AppTab } from '../types';
 
 interface MobileBottomNavProps {
@@ -54,6 +54,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       id: 'me',
       label: 'Profile',
       icon: <User className="w-5 h-5" />,
+    },
+    {
+      id: 'settings',
+      label: 'Settings',
+      icon: <Settings className="w-5 h-5" />,
     },
   ];
 
