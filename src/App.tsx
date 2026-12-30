@@ -1,11 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
-import { AppTab, UserProfile, ChatMessage, ChatAttachment, DirectConversation, FriendRequest, StoryItem, FeedPost, isUserTrulyOnline } from './types';
+import { AppTab, UserProfile, ChatMessage, ChatAttachment, DirectConversation, FriendRequest, StoryItem, isUserTrulyOnline } from './types';
 import { LoginScreen } from './components/LoginScreen';
 import { ChatsTab } from './components/ChatsTab';
 import { DirectChatRoom } from './components/DirectChatRoom';
 import { MeProfileTab } from './components/MeProfileTab';
-import { FeedTab } from './components/FeedTab';
 import { StoriesTab, groupStoriesByAuthor } from './components/StoriesView';
 import { DesktopSidebar } from './components/DesktopSidebar';
 import { DesktopMiddleList } from './components/DesktopMiddleList';
@@ -22,7 +21,6 @@ import {
   subscribeToIncomingFriendRequests,
   subscribeToOutgoingFriendRequests,
   subscribeToActiveStories,
-  subscribeToPosts,
   updateUserProfileInFirestore,
   createOrGetDirectChatDoc,
   createGroupChatDoc,
@@ -132,11 +130,10 @@ export default function App() {
   // 4. Friend Requests State
   const [incomingFriendRequests, setIncomingFriendRequests] = useState<FriendRequest[]>([]);
 
-  // 5. Real Direct Chat Messages, Stories & Feed Posts from Firestore
+  // 5. Real Direct Chat Messages & Stories from Firestore
   const [directConversations, setDirectConversations] = useState<DirectConversation[]>([]);
   const [dmMessageMap, setDmMessageMap] = useState<Record<string, ChatMessage[]>>({});
   const [stories, setStories] = useState<StoryItem[]>([]);
-  const [posts, setPosts] = useState<FeedPost[]>([]);
   const [sentFriendRequests, setSentFriendRequests] = useState<string[]>(() => {
     try {
       const savedUser = loadSavedUser();
@@ -323,14 +320,12 @@ export default function App() {
     };
   }, [currentUser?.id, subscribedDmChatId]);
 
-  // Real-time Firestore subscriptions for active Stories (24h) and Feed Posts / Reels
+  // Real-time Firestore subscription for active Stories (24h)
   useEffect(() => {
     if (!currentUser?.id) return;
     const unsubStories = subscribeToActiveStories((liveStories) => setStories(liveStories));
-    const unsubPosts = subscribeToPosts((livePosts) => setPosts(livePosts));
     return () => {
       unsubStories();
-      unsubPosts();
     };
   }, [currentUser?.id]);
 
@@ -390,7 +385,6 @@ export default function App() {
     setDirectConversations([]);
     setDmMessageMap({});
     setStories([]);
-    setPosts([]);
     setIncomingFriendRequests([]);
     setSentFriendRequests([]);
     setSelectedProfileUser(null);
@@ -630,20 +624,6 @@ export default function App() {
     handleSendDirectMessage(targetChatId, msg.text || '', attachment);
   };
 
-  // Share an Instagram Feed post/reel directly into a chat
-  const handleSharePostToChat = (post: FeedPost, targetChatId: string) => {
-    const attachment: ChatAttachment = {
-      sharedPostId: post.id,
-      sharedPostCaption: post.caption || '',
-      sharedPostAuthor: post.authorName,
-      ...(post.fileId ? { sharedPostFileId: post.fileId } : {}),
-      ...(post.type ? { sharedPostType: post.type } : {}),
-    };
-    handleSendDirectMessage(targetChatId, '', attachment);
-    setActiveChatId(targetChatId);
-    setCurrentTab('chats');
-  };
-
   // Reply to a story directly in DMs with quoted story preview
   const handleReplyToStory = async (story: StoryItem, text: string) => {
     if (!currentUser || !text.trim()) return;
@@ -782,7 +762,6 @@ export default function App() {
                         onDeleteMessage={(msgId) => handleDeleteDirectMessage(activeConversation.id, msgId)}
                         onToggleReaction={(msgId, emoji) => handleToggleDirectReaction(activeConversation.id, msgId, emoji)}
                         onMarkRead={(ids) => handleMarkDirectRead(activeConversation.id, ids)}
-                        onJumpToPost={() => setCurrentTab('feed')}
                         registeredUsers={registeredUsers}
                         onInspectUser={handleOpenProfileCard}
                         isParticipantOnline={isUserTrulyOnline(
@@ -804,18 +783,6 @@ export default function App() {
                     )
                   )}
 
-                  {currentTab === 'feed' && (
-                    <FeedTab
-                      posts={posts}
-                      stories={stories}
-                      conversations={directConversations}
-                      currentUser={currentUser}
-                      registeredUsers={registeredUsers}
-                      onSharePostToChat={handleSharePostToChat}
-                      onReplyToStory={handleReplyToStory}
-                    />
-                  )}
-
                   {currentTab === 'stories' && (
                     <StoriesTab
                       stories={stories}
@@ -828,8 +795,6 @@ export default function App() {
                   {currentTab === 'me' && (
                     <MeProfileTab
                       currentUser={currentUser}
-                      posts={posts}
-                      onOpenFeed={() => setCurrentTab('feed')}
                       onUpdateUser={handleUpdateUser}
                       onLogout={handleLogout}
                       onAccountDeleted={handleAccountDeleted}
@@ -877,7 +842,6 @@ export default function App() {
                       onToggleReaction={(msgId, emoji) => handleToggleDirectReaction(activeConversation.id, msgId, emoji)}
                       onMarkRead={(ids) => handleMarkDirectRead(activeConversation.id, ids)}
                       onBack={() => setActiveChatId(null)}
-                      onJumpToPost={() => setCurrentTab('feed')}
                       registeredUsers={registeredUsers}
                       onInspectUser={handleOpenProfileCard}
                       isParticipantOnline={isUserTrulyOnline(
@@ -910,18 +874,6 @@ export default function App() {
                   )
                 )}
 
-                {currentTab === 'feed' && (
-                  <FeedTab
-                    posts={posts}
-                    stories={stories}
-                    conversations={directConversations}
-                    currentUser={currentUser}
-                    registeredUsers={registeredUsers}
-                    onSharePostToChat={handleSharePostToChat}
-                    onReplyToStory={handleReplyToStory}
-                  />
-                )}
-
                 {currentTab === 'stories' && (
                   <StoriesTab
                     stories={stories}
@@ -934,8 +886,6 @@ export default function App() {
                 {currentTab === 'me' && (
                   <MeProfileTab
                     currentUser={currentUser}
-                    posts={posts}
-                    onOpenFeed={() => setCurrentTab('feed')}
                     onUpdateUser={handleUpdateUser}
                     onLogout={handleLogout}
                     onAccountDeleted={handleAccountDeleted}

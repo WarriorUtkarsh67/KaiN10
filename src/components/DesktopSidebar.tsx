@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { MessageSquare, User, LogOut, LayoutGrid, CircleDashed } from 'lucide-react';
+import { MessageSquare, User, LogOut, CircleDashed } from 'lucide-react';
 import { AppTab, UserProfile, isCreator } from '../types';
 import { KaiChatLogo } from './KaiChatLogo';
 import { CreatorBadge } from './CreatorBadge';
@@ -46,11 +46,6 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
         ) : (
           <span className="w-2 h-2 rounded-full online-glow" />
         ),
-    },
-    {
-      id: 'feed',
-      label: 'Feed & Reels',
-      icon: <LayoutGrid className="w-4 h-4" />,
     },
     {
       id: 'stories',
