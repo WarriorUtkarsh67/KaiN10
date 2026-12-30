@@ -84,7 +84,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
 }) => {
   const [soundEnabled, setSoundEnabled] = useState(sound.isEnabled());
   const [isEditingBio, setIsEditingBio] = useState(false);
-  const [bioInput, setBioInput] = useState(currentUser.bio || "Hey there! I'm on kai-chat.");
+  const [bioInput, setBioInput] = useState(currentUser.bio || "Hey there! I'm on Kai Chat.");
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [usernameInput, setUsernameInput] = useState(currentUser.username);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -123,7 +123,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
 
   useEffect(() => {
     if (!isEditingBio && currentUser.bio !== undefined) {
-      setBioInput(currentUser.bio || "Hey there! I'm on kai-chat.");
+      setBioInput(currentUser.bio || "Hey there! I'm on Kai Chat.");
     }
   }, [currentUser.bio, isEditingBio]);
 
@@ -884,7 +884,7 @@ export const MeProfileTab: React.FC<MeProfileTabProps> = ({
               Utkarsh Singh (warrior)
             </p>
             <p className="text-[11px] text-[#F5F5F7]/60">
-              Creator of kai-chat
+              Creator of Kai Chat
             </p>
           </div>
           <CreatorBadge size="sm" />

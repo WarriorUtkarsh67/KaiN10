@@ -157,7 +157,7 @@ export default function App() {
     };
   }, []);
 
-  // Phone / browser Back button navigates inside kai-chat instead of closing the browser
+  // Phone / browser Back button navigates inside Kai Chat instead of closing the browser
   useBackHandler(
     Boolean(currentUser) && currentTab !== 'chats',
     () => {
@@ -725,7 +725,7 @@ export default function App() {
           <LiquidBackground />
           <div className="relative z-10 px-6 py-4 glass-panel flex items-center gap-3 text-sm font-medium text-[#F5F5F7]/85">
             <span className="w-4 h-4 rounded-full border-2 border-[#64D2FF] border-t-transparent animate-spin" />
-            <span>Restoring your kai-chat session...</span>
+            <span>Restoring your Kai Chat session...</span>
           </div>
         </div>
       </MotionConfig>
@@ -839,7 +839,7 @@ export default function App() {
                       <div className="flex-1 flex flex-col items-center justify-center text-xs text-[#F5F5F7]/60 p-6 space-y-2">
                         <p className="text-sm font-semibold text-[#F5F5F7]">No chat selected yet.</p>
                         <p className="text-[#F5F5F7]/55 max-w-xs text-center leading-relaxed">
-                          Pick a friend from the list or find someone new to start chatting on kai-chat.
+                          Pick a friend from the list or find someone new to start chatting on Kai Chat.
                         </p>
                       </div>
                     )

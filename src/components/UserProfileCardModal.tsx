@@ -211,7 +211,7 @@ export const UserProfileCardModal: React.FC<UserProfileCardModalProps> = ({
               About Me / Bio
             </p>
             <p className="text-[13px] text-[#F5F5F7]/85 leading-relaxed">
-              {targetUser.bio || "Hey there! I'm on kai-chat."}
+              {targetUser.bio || "Hey there! I'm on Kai Chat."}
             </p>
           </div>
 

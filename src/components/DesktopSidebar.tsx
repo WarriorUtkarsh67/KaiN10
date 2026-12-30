@@ -81,7 +81,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           <KaiChatLogo size="sm" withGlow={true} />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="text-[17px] font-bold tracking-[-0.02em] text-[#F5F5F7]">kai-chat</span>
+              <span className="text-[17px] font-bold tracking-[-0.02em] text-[#F5F5F7]">Kai Chat</span>
             </div>
             <p className="text-[11px] text-[#F5F5F7]/65 font-normal">Direct Messaging</p>
           </div>

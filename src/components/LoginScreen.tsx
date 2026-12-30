@@ -277,7 +277,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             onClick={() => onLoginSuccess(pendingUser)}
             className="w-full py-3.5 px-6 text-sm font-semibold glass-btn-primary cursor-pointer flex items-center justify-center gap-2"
           >
-            <span>I saved it, Open kai-chat</span>
+            <span>I saved it, Open Kai Chat</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </motion.div>
@@ -293,13 +293,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
         transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
         className="relative z-10 w-full max-w-[400px] p-5 sm:p-7 glass-panel liquid-shimmer-ring flex flex-col items-center text-center space-y-5 sm:space-y-6"
       >
-        {/* Centered kai-chat Logo + Tagline */}
+        {/* Centered Kai Chat Logo + Tagline */}
         <div className="flex flex-col items-center">
           <div className="transition-transform hover:scale-105 duration-300">
             <KaiChatLogo size="xl" withGlow={true} />
           </div>
           <h1 className="mt-3.5 text-[22px] font-bold tracking-[-0.03em] text-[#F5F5F7]">
-            kai-chat
+            Kai Chat
           </h1>
           <p className="mt-1 text-[14px] font-medium text-[#F5F5F7]/65 tracking-tight">
             Simple, private messaging.
@@ -642,7 +642,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                       onClick={handleQuickRegister}
                       className="text-xs text-[#64D2FF] hover:underline font-semibold block cursor-pointer"
                     >
-                      Create new kai-chat account as "{username.trim()}"
+                      Create new Kai Chat account as "{username.trim()}"
                     </button>
                   )}
                 </div>

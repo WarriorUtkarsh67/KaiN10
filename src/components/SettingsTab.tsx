@@ -373,7 +373,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <p className="text-[13px] font-semibold text-[#F5F5F7] mt-0.5 truncate">
               Utkarsh Singh (warrior)
             </p>
-            <p className="text-[11px] text-[#F5F5F7]/60">Creator of kai-chat</p>
+            <p className="text-[11px] text-[#F5F5F7]/60">Creator of Kai Chat</p>
           </div>
           <CreatorBadge size="sm" />
         </div>

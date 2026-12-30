@@ -1,6 +1,6 @@
 {
-  "name": "kai-chat",
-  "short_name": "kai-chat",
+  "name": "Kai Chat",
+  "short_name": "Kai Chat",
   "description": "Private messaging, media sharing, and real-time chats with friends.",
   "start_url": "/",
   "display": "standalone",
