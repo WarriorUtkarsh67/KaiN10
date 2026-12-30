@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { MessageSquare, User, LogOut, CircleDashed, Settings } from 'lucide-react';
+import { MessageSquare, User, LogOut, Sparkles, Settings } from 'lucide-react';
 import { AppTab, UserProfile, isCreator } from '../types';
 import { KaiChatLogo } from './KaiChatLogo';
 import { CreatorBadge } from './CreatorBadge';
@@ -49,8 +49,8 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
     },
     {
       id: 'stories',
-      label: 'Stories',
-      icon: <CircleDashed className="w-4 h-4" />,
+      label: 'Moments',
+      icon: <Sparkles className="w-4 h-4" />,
       badge:
         unseenStoriesCount > 0 ? (
           <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-[#FF375F] to-[#BF5AF2] text-white text-[10px] font-semibold">

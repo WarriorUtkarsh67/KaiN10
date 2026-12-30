@@ -55,7 +55,10 @@ export function formatFileSize(bytes) {
  */
 export function getChatMediaUrl(fileId) {
   if (!fileId) return '';
-  const result = storage.getFileView(CHAT_MEDIA_BUCKET_ID, fileId);
+  const result = storage.getFileView({
+    bucketId: CHAT_MEDIA_BUCKET_ID,
+    fileId,
+  });
   return typeof result === 'string' ? result : String(result);
 }
 
@@ -113,12 +116,13 @@ export function logMediaUploadError(context, err) {
 
   if (type === 'general_unknown_origin' || code === 403) {
     if (type === 'general_unknown_origin') {
-      return 'Upload failed — try again. (This app domain needs to be added as a Web platform in Appwrite.)';
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `Upload failed — try again. (Add "${host}" under Appwrite → Platforms → Web.)`;
     }
     return 'Upload failed — try again. (Permission denied on the chat-media bucket.)';
   }
   if (type === 'storage_bucket_not_found' || code === 404) {
-    return "Upload failed — try again. (Storage bucket 'chat-media' was not found.)";
+    return "Upload failed — try again. (Bucket ID 'chat-media' not found or missing Any Read/Create permission.)";
   }
   if (code === 401) {
     return 'Upload failed — try again. (Allow guest Create/Read access on the chat-media bucket.)';

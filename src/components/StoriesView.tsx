@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Plus,
@@ -11,7 +11,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
-  CircleDashed,
+  Sparkles,
+  Heart,
+  Pause,
+  Play,
 } from 'lucide-react';
 import {
   StoryItem,
@@ -20,13 +23,20 @@ import {
   formatRelativeTime,
   isCreator,
 } from '../types';
-import { getChatMediaUrl, uploadChatMedia, detectMediaType, MAX_CHAT_MEDIA_BYTES, logMediaUploadError } from '../lib/appwrite';
+import {
+  getChatMediaUrl,
+  uploadChatMedia,
+  detectMediaType,
+  MAX_CHAT_MEDIA_BYTES,
+  logMediaUploadError,
+} from '../lib/appwrite';
 import {
   publishStory,
   markStoryViewed,
   toggleStoryReaction,
   deleteStory,
 } from '../firebase';
+import { sound } from '../utils/sound';
 
 export interface StoryGroup {
   authorId: string;
@@ -80,7 +90,13 @@ export function groupStoriesByAuthor(
   });
 }
 
-// -------------------- CREATE STORY MODAL --------------------
+// Helper: extract like users for a Moment (stored under reactions['❤️'])
+function getMomentLikes(story: StoryItem): string[] {
+  const raw = story.reactions?.['❤️'];
+  return Array.isArray(raw) ? Array.from(new Set(raw.map((u) => String(u).toLowerCase()))) : [];
+}
+
+// -------------------- CREATE MOMENT MODAL --------------------
 interface CreateStoryModalProps {
   open: boolean;
   currentUser: UserProfile;
@@ -108,16 +124,32 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
     };
   }, [previewUrl]);
 
+  useEffect(() => {
+    if (!open) {
+      setError(null);
+      setProgress(0);
+    }
+  }, [open]);
+
+  const clearMedia = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setFile(null);
+    setPreviewUrl(null);
+    if (fileRef.current) fileRef.current.value = '';
+  };
+
   const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const picked = e.target.files?.[0];
     if (!picked) return;
     if (picked.size > MAX_CHAT_MEDIA_BYTES) {
       setError('Max file size is 20 MB.');
+      e.target.value = '';
       return;
     }
     const t = detectMediaType(picked);
     if (t !== 'image' && t !== 'video') {
-      setError('Please pick an image or video.');
+      setError('Please pick a photo or video.');
+      e.target.value = '';
       return;
     }
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -130,12 +162,13 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
 
   const handlePost = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploading) return;
     if (mode === 'text' && !caption.trim()) {
-      setError('Write something for your status.');
+      setError('Write something for your moment.');
       return;
     }
     if (mode === 'media' && !file) {
-      setError('Choose a photo or video.');
+      setError('Choose a photo or video first.');
       return;
     }
 
@@ -159,13 +192,12 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
           textBg: bg,
         });
       }
+      sound.playSend();
       setCaption('');
-      setFile(null);
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
+      clearMedia();
       onClose();
     } catch (err) {
-      setError(logMediaUploadError('story', err));
+      setError(logMediaUploadError('moment', err));
     } finally {
       setUploading(false);
     }
@@ -178,15 +210,16 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
           onClick={() => !uploading && onClose()}
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4"
         >
           <motion.form
             onSubmit={handlePost}
-            initial={{ opacity: 0, scale: 0.92, y: 14 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 8 }}
-            transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+            initial={{ opacity: 0, scale: 0.9, y: 20, filter: 'blur(8px)' }}
+            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 0.94, y: 12, filter: 'blur(6px)' }}
+            transition={{ type: 'spring', stiffness: 380, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
             className="glass-modal w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden"
           >
@@ -199,151 +232,220 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
             />
 
             <div className="px-5 py-4 border-b border-white/12 flex items-center justify-between">
-              <h3 className="text-[15px] font-semibold text-white">Add to Story / Status</h3>
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#64D2FF]" />
+                <h3 className="text-[15px] font-semibold text-white">New Moment</h3>
+              </div>
               <button
                 type="button"
                 disabled={uploading}
                 onClick={onClose}
-                className="w-8 h-8 rounded-full glass-btn-ghost flex items-center justify-center cursor-pointer"
+                aria-label="Close modal"
+                className="w-8 h-8 rounded-full glass-btn-ghost flex items-center justify-center cursor-pointer disabled:opacity-40"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {/* Segmented mode switch with animated pill */}
               <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-black/25 border border-white/14">
                 <button
                   type="button"
-                  onClick={() => setMode('text')}
-                  className={`py-1.5 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    mode === 'text' ? 'glass-btn-primary' : 'text-white/65 hover:text-white'
+                  onClick={() => {
+                    setMode('text');
+                    setError(null);
+                  }}
+                  className={`relative py-1.5 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    mode === 'text' ? 'text-white' : 'text-white/65 hover:text-white'
                   }`}
                 >
-                  <Type className="w-3.5 h-3.5" />
-                  <span>Text Status</span>
+                  {mode === 'text' && (
+                    <motion.span
+                      layoutId="momentCreateTabPill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                      className="absolute inset-0 rounded-full glass-btn-primary"
+                    />
+                  )}
+                  <Type className="relative z-10 w-3.5 h-3.5" />
+                  <span className="relative z-10">Text Note</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setMode('media');
-                    if (!file) fileRef.current?.click();
+                    setError(null);
                   }}
-                  className={`py-1.5 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    mode === 'media' ? 'glass-btn-primary' : 'text-white/65 hover:text-white'
+                  className={`relative py-1.5 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    mode === 'media' ? 'text-white' : 'text-white/65 hover:text-white'
                   }`}
                 >
-                  <ImageIcon className="w-3.5 h-3.5" />
-                  <span>Photo / Video</span>
+                  {mode === 'media' && (
+                    <motion.span
+                      layoutId="momentCreateTabPill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                      className="absolute inset-0 rounded-full glass-btn-primary"
+                    />
+                  )}
+                  <ImageIcon className="relative z-10 w-3.5 h-3.5" />
+                  <span className="relative z-10">Photo / Video</span>
                 </button>
               </div>
 
-              {mode === 'text' ? (
-                <div className="space-y-3">
-                  <div
-                    className="h-56 rounded-[20px] p-5 flex items-center justify-center border border-white/20 shadow-lg"
-                    style={{ background: bg }}
+              <AnimatePresence mode="wait">
+                {mode === 'text' ? (
+                  <motion.div
+                    key="mode-text"
+                    initial={{ opacity: 0, x: -12, scale: 0.98 }}
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    exit={{ opacity: 0, x: 12, scale: 0.98 }}
+                    transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                    className="space-y-3"
                   >
-                    <textarea
-                      value={caption}
-                      onChange={(e) => setCaption(e.target.value)}
-                      maxLength={280}
-                      rows={4}
-                      placeholder="Type a status update..."
-                      className="w-full bg-transparent text-center text-xl font-bold text-white placeholder:text-white/60 focus:outline-hidden resize-none"
-                    />
-                  </div>
-                  <div className="flex items-center justify-center gap-2">
-                    {STORY_GRADIENTS.map((g) => (
-                      <button
-                        key={g.id}
-                        type="button"
-                        onClick={() => setBg(g.value)}
-                        title={g.label}
-                        className={`w-7 h-7 rounded-full cursor-pointer transition-transform ${
-                          bg === g.value ? 'ring-2 ring-white scale-110' : 'opacity-80 hover:opacity-100'
-                        }`}
-                        style={{ background: g.value }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {previewUrl && file ? (
-                    <div className="relative rounded-[18px] overflow-hidden bg-black border border-white/20 flex items-center justify-center min-h-[200px] max-h-[52dvh]">
-                      {detectMediaType(file) === 'video' ? (
-                        <video src={previewUrl} controls className="w-full max-h-[50dvh] object-contain" />
-                      ) : (
-                        <>
-                          <img
-                            src={previewUrl}
-                            alt=""
-                            aria-hidden="true"
-                            className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-50 pointer-events-none"
-                          />
-                          <img
-                            src={previewUrl}
-                            alt="Story preview"
-                            className="relative z-10 w-full max-h-[50dvh] object-contain"
-                          />
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => fileRef.current?.click()}
-                        className="absolute bottom-2 right-2 z-20 px-3 py-1 rounded-full bg-black/65 hover:bg-black/80 text-white text-xs font-medium border border-white/20 cursor-pointer"
-                      >
-                        Change
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => fileRef.current?.click()}
-                      className="w-full h-44 rounded-[18px] border border-dashed border-white/25 bg-white/5 hover:bg-white/10 flex flex-col items-center justify-center gap-2 text-xs text-white/70 cursor-pointer"
+                    <motion.div
+                      animate={{ background: bg }}
+                      transition={{ duration: 0.35 }}
+                      className="h-56 rounded-[20px] p-5 flex items-center justify-center border border-white/20 shadow-lg"
                     >
-                      <ImageIcon className="w-8 h-8 text-[#64D2FF]" />
-                      <span>Tap to pick a photo or video (max 20 MB)</span>
-                    </button>
-                  )}
+                      <textarea
+                        value={caption}
+                        onChange={(e) => setCaption(e.target.value)}
+                        maxLength={280}
+                        rows={4}
+                        placeholder="Share what's on your mind..."
+                        className="w-full bg-transparent text-center text-xl font-bold text-white placeholder:text-white/60 focus:outline-hidden resize-none"
+                      />
+                    </motion.div>
+                    <div className="flex items-center justify-center gap-2">
+                      {STORY_GRADIENTS.map((g) => (
+                        <motion.button
+                          key={g.id}
+                          type="button"
+                          whileHover={{ scale: 1.15 }}
+                          whileTap={{ scale: 0.92 }}
+                          onClick={() => setBg(g.value)}
+                          title={g.label}
+                          className={`w-7 h-7 rounded-full cursor-pointer ${
+                            bg === g.value ? 'ring-2 ring-white scale-110' : 'opacity-80 hover:opacity-100'
+                          }`}
+                          style={{ background: g.value }}
+                        />
+                      ))}
+                    </div>
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="mode-media"
+                    initial={{ opacity: 0, x: 12, scale: 0.98 }}
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    exit={{ opacity: 0, x: -12, scale: 0.98 }}
+                    transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                    className="space-y-3"
+                  >
+                    {previewUrl && file ? (
+                      <div className="relative rounded-[18px] overflow-hidden bg-black border border-white/20 flex items-center justify-center min-h-[200px] max-h-[52dvh]">
+                        {detectMediaType(file) === 'video' ? (
+                          <video src={previewUrl} controls className="w-full max-h-[50dvh] object-contain" />
+                        ) : (
+                          <>
+                            <img
+                              src={previewUrl}
+                              alt=""
+                              aria-hidden="true"
+                              className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-50 pointer-events-none"
+                            />
+                            <img
+                              src={previewUrl}
+                              alt="Moment preview"
+                              className="relative z-10 w-full max-h-[50dvh] object-contain"
+                            />
+                          </>
+                        )}
+                        <div className="absolute bottom-2 right-2 z-20 flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={uploading}
+                            onClick={clearMedia}
+                            className="px-3 py-1 rounded-full bg-black/65 hover:bg-[#FF453A]/75 text-white text-xs font-medium border border-white/20 cursor-pointer disabled:opacity-40"
+                          >
+                            Remove
+                          </button>
+                          <button
+                            type="button"
+                            disabled={uploading}
+                            onClick={() => fileRef.current?.click()}
+                            className="px-3 py-1 rounded-full bg-black/65 hover:bg-black/85 text-white text-xs font-medium border border-white/20 cursor-pointer disabled:opacity-40"
+                          >
+                            Change
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <motion.button
+                        type="button"
+                        whileHover={{ scale: 1.01 }}
+                        whileTap={{ scale: 0.985 }}
+                        onClick={() => fileRef.current?.click()}
+                        className="w-full h-44 rounded-[18px] border border-dashed border-white/25 bg-white/5 hover:bg-white/10 flex flex-col items-center justify-center gap-2 text-xs text-white/70 cursor-pointer transition-colors"
+                      >
+                        <ImageIcon className="w-8 h-8 text-[#64D2FF]" />
+                        <span>Tap to choose a photo or video (max 20 MB)</span>
+                      </motion.button>
+                    )}
 
-                  <input
-                    type="text"
-                    value={caption}
-                    maxLength={250}
-                    onChange={(e) => setCaption(e.target.value)}
-                    placeholder="Add a caption..."
-                    className="w-full px-4 py-2.5 rounded-full glass-field text-xs placeholder:text-white/45"
-                  />
-                </div>
-              )}
+                    <input
+                      type="text"
+                      value={caption}
+                      maxLength={250}
+                      onChange={(e) => setCaption(e.target.value)}
+                      placeholder="Add a caption..."
+                      className="w-full px-4 py-2.5 rounded-full glass-field text-xs placeholder:text-white/45"
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {uploading && (
-                <div className="w-full h-1.5 rounded-full bg-white/12 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-[#64D2FF] via-[#0A84FF] to-[#BF5AF2] transition-all"
-                    style={{ width: `${Math.max(8, progress)}%` }}
-                  />
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] text-white/65">
+                    <span>Uploading moment...</span>
+                    <span>{Math.max(5, progress)}%</span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-white/12 overflow-hidden">
+                    <motion.div
+                      animate={{ width: `${Math.max(5, progress)}%` }}
+                      transition={{ duration: 0.15 }}
+                      className="h-full bg-gradient-to-r from-[#64D2FF] via-[#0A84FF] to-[#BF5AF2]"
+                    />
+                  </div>
                 </div>
               )}
 
-              {error && (
-                <div className="p-2.5 rounded-[12px] bg-[#FF453A]/18 border border-[#FF453A]/40 text-xs text-[#FFD2CF]">
-                  {error}
-                </div>
-              )}
+              <AnimatePresence>
+                {error && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    className="p-2.5 rounded-[12px] bg-[#FF453A]/18 border border-[#FF453A]/40 text-xs text-[#FFD2CF]"
+                  >
+                    {error}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             <div className="px-5 py-3.5 border-t border-white/12 flex items-center justify-between">
-              <span className="text-[11px] text-white/55">Expires after 24 hours</span>
-              <button
+              <span className="text-[11px] text-white/55">Fades after 24 hours</span>
+              <motion.button
                 type="submit"
+                whileTap={{ scale: 0.95 }}
                 disabled={uploading}
                 className="px-5 py-2 text-xs font-semibold glass-btn-primary cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
               >
                 {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                <span>Share Story</span>
-              </button>
+                <span>Post Moment</span>
+              </motion.button>
             </div>
           </motion.form>
         </motion.div>
@@ -352,7 +454,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
   );
 };
 
-// -------------------- STORY VIEWER MODAL --------------------
+// -------------------- MOMENT VIEWER MODAL --------------------
 interface StoryViewerModalProps {
   group: StoryGroup | null;
   currentUser: UserProfile;
@@ -361,7 +463,7 @@ interface StoryViewerModalProps {
   onReplyToStory?: (story: StoryItem, text: string) => Promise<void>;
 }
 
-const STORY_EMOJIS = ['❤️', '😂', '😮', '🔥', '👏', '😢'];
+const MOMENT_EMOJIS = ['😂', '😮', '🔥', '👏', '😢'];
 
 export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   group,
@@ -371,68 +473,257 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   onReplyToStory,
 }) => {
   const [index, setIndex] = useState(0);
+  const [direction, setDirection] = useState(1);
   const [replyText, setReplyText] = useState('');
   const [showViewers, setShowViewers] = useState(false);
   const [progress, setProgress] = useState(0);
   const [sendingReply, setSendingReply] = useState(false);
   const [fillMode, setFillMode] = useState(false);
+  const [mediaLoadError, setMediaLoadError] = useState(false);
+  const [mediaLoaded, setMediaLoaded] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isHolding, setIsHolding] = useState(false);
+  const [isReplyFocused, setIsReplyFocused] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [burstHeart, setBurstHeart] = useState(0);
+  const [floatingEmoji, setFloatingEmoji] = useState<{ id: number; emoji: string } | null>(null);
+  const [optimisticLikeMap, setOptimisticLikeMap] = useState<Record<string, boolean>>({});
+  const lastTapRef = useRef<number>(0);
 
-  const story = group?.stories[index] || null;
+  // Clamp index safely if moments are deleted/updated in real time
+  const safeIndex = group
+    ? Math.min(index, Math.max(0, group.stories.length - 1))
+    : 0;
+  const story = group?.stories[safeIndex] || null;
 
   useEffect(() => {
+    if (!group) return;
+    if (index > group.stories.length - 1) {
+      setIndex(Math.max(0, group.stories.length - 1));
+    }
+  }, [group?.stories.length, index]);
+
+  // Reset per-author state when opening a different person's Moments
+  useEffect(() => {
     setIndex(0);
+    setDirection(1);
     setProgress(0);
     setShowViewers(false);
     setReplyText('');
+    setMediaLoadError(false);
+    setMediaLoaded(false);
+    setIsPaused(false);
+    setIsHolding(false);
+    setIsReplyFocused(false);
+    setFillMode(false);
+    setOptimisticLikeMap({});
   }, [group?.authorId]);
 
+  // Reset media state on moment change
+  useEffect(() => {
+    setMediaLoadError(false);
+    setMediaLoaded(story?.type === 'text' || story?.type === 'video');
+    setProgress(0);
+  }, [story?.id, story?.type]);
+
+  // Clear optimistic like once real Firestore update arrives
+  useEffect(() => {
+    if (!story) return;
+    setOptimisticLikeMap((prev) => {
+      if (!(story.id in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[story.id];
+      return copy;
+    });
+  }, [story?.reactions]);
+
+  // Mark moment as viewed
   useEffect(() => {
     if (!story) return;
     if (story.authorName.toLowerCase() !== currentUser.username.toLowerCase()) {
       markStoryViewed(story.id, currentUser.username);
     }
-    setProgress(0);
-    if (showViewers || story.type === 'video') return;
-
-    const duration = 6000;
-    const step = 100;
-    let elapsed = 0;
-    const timer = window.setInterval(() => {
-      elapsed += step;
-      setProgress(Math.min(100, (elapsed / duration) * 100));
-      if (elapsed >= duration) {
-        if (group && index < group.stories.length - 1) {
-          setIndex((i) => i + 1);
-        } else {
-          onClose();
-        }
-      }
-    }, step);
-    return () => window.clearInterval(timer);
-  }, [story?.id, index, showViewers]);
-
-  if (!group || !story) return null;
-
-  const isOwn =
-    story.authorId.toLowerCase() === currentUser.id.toLowerCase() ||
-    story.authorName.toLowerCase() === currentUser.username.toLowerCase();
-  const canDelete = isOwn || isCreator(currentUser.username);
-  const mediaUrl = story.fileId ? getChatMediaUrl(story.fileId) : '';
-  const viewerEntries = Object.entries(story.viewers || {}).filter(
-    ([k]) => k.toLowerCase() !== story.authorName.toLowerCase()
-  );
+  }, [story?.id, story?.authorName, currentUser.username]);
 
   const goPrev = () => {
-    if (index > 0) setIndex((i) => i - 1);
+    if (!group) return;
+    if (safeIndex > 0) {
+      setDirection(-1);
+      setIndex(safeIndex - 1);
+    } else {
+      setProgress(0);
+    }
   };
+
   const goNext = () => {
-    if (index < group.stories.length - 1) setIndex((i) => i + 1);
-    else onClose();
+    if (!group) return;
+    if (safeIndex < group.stories.length - 1) {
+      setDirection(1);
+      setIndex(safeIndex + 1);
+    } else {
+      onClose();
+    }
+  };
+
+  // Auto-advance progress timer (pauses cleanly when holding, typing, paused, viewing list, video, or loading/error)
+  const shouldPause =
+    isPaused ||
+    isHolding ||
+    isReplyFocused ||
+    showViewers ||
+    deleting ||
+    mediaLoadError ||
+    !mediaLoaded ||
+    story?.type === 'video';
+
+  useEffect(() => {
+    if (!story || !group || shouldPause) return;
+    const duration = 6000;
+    const step = 50;
+    const timer = window.setInterval(() => {
+      setProgress((prev) => {
+        const next = prev + (step / duration) * 100;
+        if (next >= 100) {
+          window.clearInterval(timer);
+          if (safeIndex < group.stories.length - 1) {
+            setDirection(1);
+            setIndex((i) => Math.min(i + 1, group.stories.length - 1));
+          } else {
+            onClose();
+          }
+          return 100;
+        }
+        return next;
+      });
+    }, step);
+    return () => window.clearInterval(timer);
+  }, [story?.id, safeIndex, group?.stories.length, shouldPause]);
+
+  // Keyboard navigation
+  useEffect(() => {
+    if (!group || !story) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isReplyFocused) {
+        if (e.key === 'Escape') {
+          (document.activeElement as HTMLElement | null)?.blur();
+        }
+        return;
+      }
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowLeft') goPrev();
+      else if (e.key === 'ArrowRight') goNext();
+      else if (e.key === ' ') {
+        e.preventDefault();
+        setIsPaused((p) => !p);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [group?.authorId, safeIndex, group?.stories.length, isReplyFocused]);
+
+  const userKey = currentUser.username.trim().toLowerCase();
+  const isOwn = story
+    ? story.authorId.toLowerCase() === currentUser.id.toLowerCase() ||
+      story.authorName.toLowerCase() === userKey
+    : false;
+  const canDelete = story ? isOwn || isCreator(currentUser.username) : false;
+  const mediaUrl = story?.fileId ? getChatMediaUrl(story.fileId) : '';
+  const viewerEntries = story
+    ? Object.entries(story.viewers || {}).filter(
+        ([k]) => k.toLowerCase() !== story.authorName.toLowerCase()
+      )
+    : [];
+
+  const serverLikes = story ? getMomentLikes(story) : [];
+  const serverLikedByMe = serverLikes.includes(userKey);
+  const likedByMe =
+    story && story.id in optimisticLikeMap
+      ? optimisticLikeMap[story.id]
+      : serverLikedByMe;
+  const displayLikeCount = Math.max(
+    0,
+    serverLikes.length + (likedByMe === serverLikedByMe ? 0 : likedByMe ? 1 : -1)
+  );
+
+  // All non-empty reaction pills (excluding heart which has its own dedicated Like button)
+  const otherReactionEntries = story
+    ? Object.entries(story.reactions || {}).filter(
+        ([emoji, users]) => emoji !== '❤️' && Array.isArray(users) && users.length > 0
+      )
+    : [];
+
+  const handleToggleLike = async (forceBurst = false) => {
+    if (!story) return;
+    const nextLiked = !likedByMe;
+    setOptimisticLikeMap((prev) => ({ ...prev, [story.id]: nextLiked }));
+    if (nextLiked || forceBurst) {
+      setBurstHeart((n) => n + 1);
+      sound.playSend();
+    }
+    try {
+      await toggleStoryReaction(story.id, '❤️', currentUser.username);
+    } catch {
+      setOptimisticLikeMap((prev) => {
+        const copy = { ...prev };
+        delete copy[story.id];
+        return copy;
+      });
+    }
+  };
+
+  const handleEmojiReact = async (emoji: string) => {
+    if (!story) return;
+    setFloatingEmoji({ id: Date.now(), emoji });
+    sound.playSend();
+    try {
+      await toggleStoryReaction(story.id, emoji, currentUser.username);
+    } catch {
+      // Non-fatal
+    }
+  };
+
+  const handleSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!story || story.type === 'video') return;
+    const now = Date.now();
+    if (now - lastTapRef.current < 280) {
+      // Double-tap to like!
+      if (!likedByMe) {
+        handleToggleLike(true);
+      } else {
+        setBurstHeart((n) => n + 1);
+        sound.playSend();
+      }
+      lastTapRef.current = 0;
+      return;
+    }
+    lastTapRef.current = now;
+
+    // Single tap navigation (left third = prev, right third = next)
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / rect.width;
+    if (relX < 0.28) goPrev();
+    else if (relX > 0.72) goNext();
+  };
+
+  const handleDeleteCurrent = async () => {
+    if (!story || !group || deleting) return;
+    setDeleting(true);
+    try {
+      const remaining = group.stories.length - 1;
+      await deleteStory(story.id);
+      if (remaining <= 0) {
+        onClose();
+      } else {
+        setIndex((i) => Math.max(0, Math.min(i, remaining - 1)));
+      }
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleReplySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!replyText.trim() || !onReplyToStory) return;
+    if (!story || !replyText.trim() || !onReplyToStory) return;
     setSendingReply(true);
     try {
       await onReplyToStory(story, replyText.trim());
@@ -444,219 +735,442 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[65] bg-[#06060A]/96 backdrop-blur-2xl flex items-center justify-center p-2 sm:p-4">
-      <div className="relative w-full max-w-[430px] h-[min(92dvh,760px)] rounded-[24px] overflow-hidden border border-white/20 bg-black flex flex-col shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
-        {/* Progress Bars */}
-        <div className="absolute top-3 left-3 right-3 z-20 flex gap-1">
-          {group.stories.map((s, i) => (
-            <div key={s.id} className="flex-1 h-1 rounded-full bg-white/25 overflow-hidden">
-              <div
-                className="h-full bg-white transition-all duration-100"
-                style={{
-                  width: i < index ? '100%' : i === index ? `${progress}%` : '0%',
-                }}
-              />
+    <AnimatePresence>
+      {group && story && (
+        <motion.div
+          key="moment-viewer-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22 }}
+          onClick={onClose}
+          className="fixed inset-0 z-[65] bg-[#06060A]/94 backdrop-blur-2xl flex items-center justify-center p-2 sm:p-4"
+        >
+          <motion.div
+            key="moment-viewer-card"
+            initial={{ opacity: 0, scale: 0.88, y: 24, filter: 'blur(10px)' }}
+            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 0.92, y: 18, filter: 'blur(8px)' }}
+            transition={{ type: 'spring', stiffness: 360, damping: 29, mass: 0.9 }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-[430px] h-[min(92dvh,760px)] rounded-[28px] overflow-hidden border border-white/22 bg-black flex flex-col shadow-[0_28px_90px_rgba(0,0,0,0.82)]"
+          >
+            {/* Segmented Progress Bars */}
+            <div className="absolute top-3 left-3.5 right-3.5 z-30 flex gap-1.5 pointer-events-none">
+              {group.stories.map((s, i) => (
+                <div key={s.id} className="flex-1 h-[3px] rounded-full bg-white/25 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)]"
+                    style={{
+                      width: i < safeIndex ? '100%' : i === safeIndex ? `${progress}%` : '0%',
+                      transition: i === safeIndex ? 'width 50ms linear' : 'none',
+                    }}
+                  />
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
 
-        {/* Header */}
-        <div className="absolute top-6 left-3 right-3 z-20 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white overflow-hidden glass-avatar-ring shrink-0"
-              style={{ backgroundColor: group.authorAvatarColor }}
-            >
-              {group.authorAvatarUrl ? (
-                <img src={group.authorAvatarUrl} alt={group.authorName} className="w-full h-full object-cover" />
-              ) : (
-                group.authorName.slice(0, 1).toUpperCase()
-              )}
-            </div>
-            <div className="min-w-0 drop-shadow">
-              <p className="text-sm font-semibold text-white truncate">{group.authorName}</p>
-              <p className="text-[11px] text-white/75">{formatRelativeTime(story.createdAt)}</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {story.type === 'image' && (
-              <button
-                type="button"
-                onClick={() => setFillMode((v) => !v)}
-                className="px-2.5 h-8 rounded-full bg-black/45 hover:bg-black/70 text-[11px] font-semibold text-white/90 border border-white/15 cursor-pointer"
-                title={fillMode ? 'Show complete photo' : 'Fill frame'}
-              >
-                {fillMode ? 'Fit' : 'Fill'}
-              </button>
-            )}
-            {canDelete && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await deleteStory(story.id);
-                  if (group.stories.length <= 1) onClose();
-                  else goNext();
-                }}
-                className="w-8 h-8 rounded-full bg-black/45 hover:bg-[#FF453A]/60 text-white flex items-center justify-center cursor-pointer"
-                aria-label="Delete story"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center cursor-pointer"
-              aria-label="Close story viewer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Content */}
-        <div className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden bg-black">
-          {story.type === 'text' ? (
-            <div
-              className="w-full h-full flex items-center justify-center p-8 text-center"
-              style={{ background: story.textBg || STORY_GRADIENTS[0].value }}
-            >
-              <p className="text-2xl sm:text-3xl font-bold text-white leading-snug break-words drop-shadow">
-                {story.caption}
-              </p>
-            </div>
-          ) : story.type === 'video' ? (
-            <video
-              src={mediaUrl}
-              autoPlay
-              controls
-              playsInline
-              onEnded={goNext}
-              className="w-full h-full object-contain bg-black"
-            />
-          ) : (
-            <>
-              {!fillMode && (
-                <img
-                  src={mediaUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-45 pointer-events-none"
-                />
-              )}
-              <img
-                src={mediaUrl}
-                alt={story.caption || 'Story'}
-                className={`relative z-10 w-full h-full ${fillMode ? 'object-cover' : 'object-contain'}`}
-              />
-            </>
-          )}
-
-          {/* Tap nav zones */}
-          {story.type !== 'video' && (
-            <>
-              <button
-                type="button"
-                onClick={goPrev}
-                aria-label="Previous story"
-                className="absolute inset-y-16 left-0 w-1/3 cursor-pointer flex items-center justify-start pl-2 opacity-0 hover:opacity-100 transition-opacity"
-              >
-                {index > 0 && <ChevronLeft className="w-6 h-6 text-white drop-shadow" />}
-              </button>
-              <button
-                type="button"
-                onClick={goNext}
-                aria-label="Next story"
-                className="absolute inset-y-16 right-0 w-1/3 cursor-pointer flex items-center justify-end pr-2 opacity-0 hover:opacity-100 transition-opacity"
-              >
-                <ChevronRight className="w-6 h-6 text-white drop-shadow" />
-              </button>
-            </>
-          )}
-
-          {story.type !== 'text' && story.caption && (
-            <div className="absolute bottom-4 left-4 right-4 z-10 px-3.5 py-2 rounded-[14px] bg-black/55 backdrop-blur-md text-sm text-white text-center">
-              {story.caption}
-            </div>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="p-3 bg-black/80 border-t border-white/12 space-y-2 z-20">
-          {isOwn ? (
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => setShowViewers((v) => !v)}
-                className="w-full py-2 px-3 rounded-full bg-white/10 hover:bg-white/16 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Eye className="w-4 h-4 text-[#64D2FF]" />
-                <span>{viewerEntries.length} viewer{viewerEntries.length === 1 ? '' : 's'}</span>
-              </button>
-
-              {showViewers && (
-                <div className="max-h-36 overflow-y-auto space-y-1.5 pt-1">
-                  {viewerEntries.length === 0 ? (
-                    <p className="text-center text-xs text-white/50 py-2">No views yet.</p>
+            {/* Header */}
+            <div className="absolute top-6 left-3.5 right-3.5 z-30 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white overflow-hidden glass-avatar-ring shrink-0"
+                  style={{ backgroundColor: group.authorAvatarColor }}
+                >
+                  {group.authorAvatarUrl ? (
+                    <img src={group.authorAvatarUrl} alt={group.authorName} className="w-full h-full object-cover" />
                   ) : (
-                    viewerEntries.map(([username, ts]) => {
-                      const p = registeredUsers.find(
-                        (u) => u.username.toLowerCase() === username.toLowerCase()
-                      );
-                      return (
-                        <div key={username} className="flex items-center justify-between px-2 py-1 text-xs text-white/90">
-                          <span className="font-medium truncate">{p?.username || username}</span>
-                          <span className="text-[11px] text-white/55">{formatRelativeTime(String(ts))}</span>
-                        </div>
-                      );
-                    })
+                    group.authorName.slice(0, 1).toUpperCase()
                   )}
                 </div>
+                <div className="min-w-0 drop-shadow-[0_1px_6px_rgba(0,0,0,0.7)]">
+                  <p className="text-sm font-semibold text-white truncate">{group.authorName}</p>
+                  <p className="text-[11px] text-white/80">
+                    {formatRelativeTime(story.createdAt)}
+                    {isPaused ? ' · Paused' : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {story.type !== 'video' && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPaused((p) => !p)}
+                    className="w-8 h-8 rounded-full bg-black/45 hover:bg-black/75 text-white border border-white/15 flex items-center justify-center cursor-pointer backdrop-blur-md"
+                    aria-label={isPaused ? 'Resume moment' : 'Pause moment'}
+                  >
+                    {isPaused ? <Play className="w-3.5 h-3.5 ml-0.5" /> : <Pause className="w-3.5 h-3.5" />}
+                  </button>
+                )}
+                {story.type === 'image' && (
+                  <button
+                    type="button"
+                    onClick={() => setFillMode((v) => !v)}
+                    className="px-2.5 h-8 rounded-full bg-black/45 hover:bg-black/75 text-[11px] font-semibold text-white/95 border border-white/15 cursor-pointer backdrop-blur-md"
+                    title={fillMode ? 'Show complete photo' : 'Fill frame'}
+                  >
+                    {fillMode ? 'Fit' : 'Fill'}
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={handleDeleteCurrent}
+                    className="w-8 h-8 rounded-full bg-black/45 hover:bg-[#FF453A]/75 text-white border border-white/15 flex items-center justify-center cursor-pointer backdrop-blur-md disabled:opacity-40"
+                    aria-label="Delete moment"
+                  >
+                    {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-8 h-8 rounded-full bg-black/45 hover:bg-black/75 text-white border border-white/15 flex items-center justify-center cursor-pointer backdrop-blur-md"
+                  aria-label="Close moment viewer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Content Stage with directional slide/scale animations */}
+            <div
+              className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden bg-black select-none"
+              onClick={handleSurfaceClick}
+              onPointerDown={() => setIsHolding(true)}
+              onPointerUp={() => setIsHolding(false)}
+              onPointerLeave={() => setIsHolding(false)}
+              onPointerCancel={() => setIsHolding(false)}
+            >
+              <AnimatePresence mode="wait" custom={direction}>
+                <motion.div
+                  key={story.id}
+                  custom={direction}
+                  initial={{ opacity: 0, x: direction * 46, scale: 0.96, filter: 'blur(6px)' }}
+                  animate={{ opacity: 1, x: 0, scale: 1, filter: 'blur(0px)' }}
+                  exit={{ opacity: 0, x: direction * -46, scale: 0.96, filter: 'blur(6px)' }}
+                  transition={{ type: 'spring', stiffness: 380, damping: 32, mass: 0.85 }}
+                  className="relative w-full h-full flex items-center justify-center"
+                >
+                  {story.type === 'text' ? (
+                    <div
+                      className="w-full h-full flex items-center justify-center p-8 text-center"
+                      style={{ background: story.textBg || STORY_GRADIENTS[0].value }}
+                    >
+                      <p className="text-2xl sm:text-3xl font-bold text-white leading-snug break-words drop-shadow">
+                        {story.caption}
+                      </p>
+                    </div>
+                  ) : mediaLoadError || !mediaUrl ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center gap-2 text-white/75">
+                      <ImageIcon className="w-10 h-10 opacity-45" />
+                      <p className="text-sm font-semibold text-white">Couldn&apos;t load this moment</p>
+                      <p className="text-xs text-white/55 max-w-[260px] leading-relaxed">
+                        Check that Read permission is enabled for &ldquo;Any&rdquo; on the chat-media bucket.
+                      </p>
+                    </div>
+                  ) : story.type === 'video' ? (
+                    <video
+                      src={mediaUrl}
+                      autoPlay
+                      controls
+                      playsInline
+                      onLoadedData={() => setMediaLoaded(true)}
+                      onEnded={goNext}
+                      onError={() => setMediaLoadError(true)}
+                      className="w-full h-full object-contain bg-black"
+                    />
+                  ) : (
+                    <>
+                      {!mediaLoaded && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-white/5 animate-pulse z-20">
+                          <Loader2 className="w-7 h-7 text-[#64D2FF] animate-spin" />
+                        </div>
+                      )}
+                      {!fillMode && (
+                        <img
+                          src={mediaUrl}
+                          alt=""
+                          aria-hidden="true"
+                          className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-45 pointer-events-none"
+                        />
+                      )}
+                      <img
+                        src={mediaUrl}
+                        alt={story.caption || 'Moment'}
+                        onLoad={() => setMediaLoaded(true)}
+                        onError={() => setMediaLoadError(true)}
+                        className={`relative z-10 w-full h-full transition-opacity duration-300 ${
+                          mediaLoaded ? 'opacity-100' : 'opacity-0'
+                        } ${fillMode ? 'object-cover' : 'object-contain'}`}
+                      />
+                    </>
+                  )}
+                </motion.div>
+              </AnimatePresence>
+
+              {/* Soft top & bottom gradient scrims for crisp readability */}
+              <div className="pointer-events-none absolute top-0 inset-x-0 h-24 bg-gradient-to-b from-black/65 to-transparent z-20" />
+              <div className="pointer-events-none absolute bottom-0 inset-x-0 h-24 bg-gradient-to-t from-black/65 to-transparent z-20" />
+
+              {/* Side chevron arrows on desktop hover */}
+              {safeIndex > 0 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goPrev();
+                  }}
+                  aria-label="Previous moment"
+                  className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 z-30 w-9 h-9 rounded-full bg-black/35 hover:bg-black/65 text-white border border-white/15 items-center justify-center backdrop-blur-md transition-all cursor-pointer opacity-70 hover:opacity-100"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+              )}
+              {safeIndex < group.stories.length - 1 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goNext();
+                  }}
+                  aria-label="Next moment"
+                  className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 z-30 w-9 h-9 rounded-full bg-black/35 hover:bg-black/65 text-white border border-white/15 items-center justify-center backdrop-blur-md transition-all cursor-pointer opacity-70 hover:opacity-100"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              )}
+
+              {/* Double-tap Heart Burst Animation */}
+              <AnimatePresence>
+                {burstHeart > 0 && (
+                  <motion.div
+                    key={burstHeart}
+                    initial={{ opacity: 0, scale: 0.35, y: 8 }}
+                    animate={{ opacity: [0, 1, 1, 0], scale: [0.35, 1.25, 1.05, 1.35], y: [8, -6, -12, -36] }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
+                    className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+                  >
+                    <Heart className="w-28 h-28 text-[#FF375F] fill-[#FF375F] drop-shadow-[0_10px_30px_rgba(255,55,95,0.65)]" />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Floating Emoji Reaction Burst */}
+              <AnimatePresence>
+                {floatingEmoji && (
+                  <motion.div
+                    key={floatingEmoji.id}
+                    initial={{ opacity: 0, scale: 0.4, y: 60 }}
+                    animate={{ opacity: [0, 1, 1, 0], scale: [0.4, 1.4, 1.15, 0.9], y: [60, -10, -50, -110] }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.95, ease: 'easeOut' }}
+                    onAnimationComplete={() => setFloatingEmoji(null)}
+                    className="pointer-events-none absolute bottom-16 inset-x-0 z-30 flex items-center justify-center text-6xl drop-shadow-2xl"
+                  >
+                    {floatingEmoji.emoji}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Live non-heart reaction pills */}
+              {otherReactionEntries.length > 0 && (
+                <div className="absolute top-[74px] left-3.5 z-30 flex items-center gap-1.5 flex-wrap pointer-events-none">
+                  {otherReactionEntries.map(([emoji, users]) => (
+                    <span
+                      key={emoji}
+                      className="px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-[11px] text-white font-semibold flex items-center gap-1"
+                    >
+                      <span>{emoji}</span>
+                      <span>{(users as string[]).length}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Caption */}
+              {story.type !== 'text' && story.caption && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="pointer-events-none absolute bottom-3 left-3.5 right-3.5 z-30 px-3.5 py-2 rounded-[14px] bg-black/55 backdrop-blur-md border border-white/12 text-sm text-white text-center"
+                >
+                  {story.caption}
+                </motion.div>
               )}
             </div>
-          ) : (
-            <>
-              <div className="flex items-center justify-around">
-                {STORY_EMOJIS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => toggleStoryReaction(story.id, emoji, currentUser.username)}
-                    className="w-9 h-9 rounded-full hover:bg-white/14 text-lg flex items-center justify-center cursor-pointer active:scale-125 transition-transform"
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-              {onReplyToStory && (
-                <form onSubmit={handleReplySubmit} className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder={`Reply to ${group.authorName}...`}
-                    className="flex-1 px-4 py-2 rounded-full bg-white/12 border border-white/20 text-xs text-white placeholder:text-white/50 focus:outline-hidden"
-                  />
-                  <button
-                    type="submit"
-                    disabled={sendingReply || !replyText.trim()}
-                    className="w-9 h-9 rounded-full glass-btn-primary flex items-center justify-center cursor-pointer disabled:opacity-40"
-                    aria-label="Send story reply"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                  </button>
-                </form>
+
+            {/* Footer: Likes, Reactions, Reply, or Author Insights */}
+            <div className="p-3 bg-black/82 backdrop-blur-xl border-t border-white/12 space-y-2 z-30">
+              {isOwn ? (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.96 }}
+                      onClick={() => setShowViewers((v) => !v)}
+                      className="flex-1 py-2 px-3 rounded-full bg-white/10 hover:bg-white/16 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Eye className="w-4 h-4 text-[#64D2FF]" />
+                      <span>
+                        {viewerEntries.length} view{viewerEntries.length === 1 ? '' : 's'}
+                      </span>
+                    </motion.button>
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.88 }}
+                      onClick={() => handleToggleLike()}
+                      className={`px-3.5 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        likedByMe
+                          ? 'bg-[#FF375F]/22 border-[#FF375F]/50 text-[#FF6B8A]'
+                          : 'bg-white/10 hover:bg-white/16 border-white/15 text-white'
+                      }`}
+                      aria-label={likedByMe ? 'Unlike moment' : 'Like moment'}
+                    >
+                      <Heart
+                        className={`w-4 h-4 transition-transform ${
+                          likedByMe ? 'fill-[#FF375F] text-[#FF375F]' : ''
+                        }`}
+                      />
+                      <span>{displayLikeCount}</span>
+                    </motion.button>
+                  </div>
+
+                  <AnimatePresence>
+                    {showViewers && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="overflow-hidden"
+                      >
+                        <div className="max-h-40 overflow-y-auto space-y-1.5 pt-1">
+                          {viewerEntries.length === 0 && serverLikes.length === 0 ? (
+                            <p className="text-center text-xs text-white/50 py-2">No views yet.</p>
+                          ) : (
+                            <>
+                              {serverLikes.length > 0 && (
+                                <p className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#FF6B8A]">
+                                  Liked by {serverLikes.join(', ')}
+                                </p>
+                              )}
+                              {viewerEntries.map(([username, ts]) => {
+                                const p = registeredUsers.find(
+                                  (u) => u.username.toLowerCase() === username.toLowerCase()
+                                );
+                                const didLike = serverLikes.includes(username.toLowerCase());
+                                return (
+                                  <div
+                                    key={username}
+                                    className="flex items-center justify-between px-2 py-1 text-xs text-white/90"
+                                  >
+                                    <span className="font-medium truncate flex items-center gap-1.5">
+                                      {p?.username || username}
+                                      {didLike && (
+                                        <Heart className="w-3 h-3 fill-[#FF375F] text-[#FF375F] shrink-0" />
+                                      )}
+                                    </span>
+                                    <span className="text-[11px] text-white/55">
+                                      {formatRelativeTime(String(ts))}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </>
+                          )}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between px-1">
+                    {MOMENT_EMOJIS.map((emoji) => (
+                      <motion.button
+                        key={emoji}
+                        type="button"
+                        whileHover={{ scale: 1.28, y: -3 }}
+                        whileTap={{ scale: 0.85 }}
+                        onClick={() => handleEmojiReact(emoji)}
+                        className="w-9 h-9 rounded-full hover:bg-white/14 text-lg flex items-center justify-center cursor-pointer"
+                      >
+                        {emoji}
+                      </motion.button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {onReplyToStory && (
+                      <form onSubmit={handleReplySubmit} className="flex-1 flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={replyText}
+                          onFocus={() => setIsReplyFocused(true)}
+                          onBlur={() => setIsReplyFocused(false)}
+                          onChange={(e) => setReplyText(e.target.value)}
+                          placeholder={`Reply to ${group.authorName}...`}
+                          className="flex-1 px-4 py-2 rounded-full bg-white/12 border border-white/20 text-xs text-white placeholder:text-white/50 focus:outline-hidden focus:border-[#64D2FF]/60"
+                        />
+                        {replyText.trim() && (
+                          <motion.button
+                            type="submit"
+                            initial={{ scale: 0.7, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            whileTap={{ scale: 0.9 }}
+                            disabled={sendingReply}
+                            className="w-9 h-9 rounded-full glass-btn-primary flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0"
+                            aria-label="Send moment reply"
+                          >
+                            {sendingReply ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Send className="w-3.5 h-3.5" />
+                            )}
+                          </motion.button>
+                        )}
+                      </form>
+                    )}
+
+                    {/* Dedicated Animated Heart Like Button */}
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.8 }}
+                      animate={likedByMe ? { scale: [1, 1.28, 1] } : { scale: 1 }}
+                      transition={{ duration: 0.28 }}
+                      onClick={() => handleToggleLike()}
+                      className={`h-9 px-3 rounded-full border flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
+                        likedByMe
+                          ? 'bg-[#FF375F]/22 border-[#FF375F]/55 text-[#FF6B8A]'
+                          : 'bg-white/10 hover:bg-white/18 border-white/18 text-white'
+                      }`}
+                      aria-label={likedByMe ? 'Unlike moment' : 'Like moment'}
+                    >
+                      <Heart
+                        className={`w-[18px] h-[18px] ${
+                          likedByMe ? 'fill-[#FF375F] text-[#FF375F]' : ''
+                        }`}
+                      />
+                      {displayLikeCount > 0 && (
+                        <span className="text-xs font-semibold">{displayLikeCount}</span>
+                      )}
+                    </motion.button>
+                  </div>
+                </>
               )}
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 
-// -------------------- STORIES STRIP (CHATS / FEED HEADER) --------------------
+// -------------------- MOMENTS STRIP (CHATS HEADER) --------------------
 interface StoriesStripProps {
   stories: StoryItem[];
   currentUser: UserProfile;
@@ -680,9 +1194,12 @@ export const StoriesStrip: React.FC<StoriesStripProps> = ({
 
   return (
     <div className="flex items-center gap-3 overflow-x-auto no-scrollbar px-3.5 py-2.5 border-b border-white/10 shrink-0">
-      {/* Your Story */}
-      <button
+      {/* Your Moment */}
+      <motion.button
         type="button"
+        whileHover={{ scale: 1.05 }}
+        whileTap={{ scale: 0.94 }}
+        transition={{ type: 'spring', stiffness: 450, damping: 24 }}
         onClick={() => (myGroup ? onOpenGroup(myGroup) : onAddStory())}
         className="flex flex-col items-center gap-1 shrink-0 cursor-pointer group"
       >
@@ -713,21 +1230,26 @@ export const StoriesStrip: React.FC<StoriesStripProps> = ({
             <Plus className="w-3 h-3 stroke-[3]" />
           </span>
         </div>
-        <span className="text-[10px] text-white/75 truncate max-w-[56px]">Your Story</span>
-      </button>
+        <span className="text-[10px] text-white/75 truncate max-w-[60px]">Your Moment</span>
+      </motion.button>
 
-      {/* Friends' Stories */}
-      {otherGroups.map((g) => (
-        <button
+      {/* Friends' Moments */}
+      {otherGroups.map((g, idx) => (
+        <motion.button
           key={g.authorId}
           type="button"
+          initial={{ opacity: 0, scale: 0.85 }}
+          animate={{ opacity: 1, scale: 1 }}
+          whileHover={{ scale: 1.06 }}
+          whileTap={{ scale: 0.94 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 26, delay: idx * 0.04 }}
           onClick={() => onOpenGroup(g)}
           className="flex flex-col items-center gap-1 shrink-0 cursor-pointer"
         >
           <div
             className={`p-[2px] rounded-full ${
               g.hasUnseen
-                ? 'bg-gradient-to-tr from-[#FF9F0A] via-[#FF375F] to-[#BF5AF2]'
+                ? 'bg-gradient-to-tr from-[#64D2FF] via-[#BF5AF2] to-[#FF375F]'
                 : 'bg-white/25'
             }`}
           >
@@ -742,14 +1264,14 @@ export const StoriesStrip: React.FC<StoriesStripProps> = ({
               )}
             </div>
           </div>
-          <span className="text-[10px] text-white/80 truncate max-w-[56px]">{g.authorName}</span>
-        </button>
+          <span className="text-[10px] text-white/80 truncate max-w-[60px]">{g.authorName}</span>
+        </motion.button>
       ))}
     </div>
   );
 };
 
-// -------------------- FULL STORIES / STATUS TAB --------------------
+// -------------------- FULL MOMENTS TAB --------------------
 interface StoriesTabProps {
   stories: StoryItem[];
   currentUser: UserProfile;
@@ -764,9 +1286,28 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
   onReplyToStory,
 }) => {
   const [createOpen, setCreateOpen] = useState(false);
-  const [activeGroup, setActiveGroup] = useState<StoryGroup | null>(null);
+  const [activeAuthorId, setActiveAuthorId] = useState<string | null>(null);
 
-  const groups = groupStoriesByAuthor(stories, currentUser.username);
+  const groups = useMemo(
+    () => groupStoriesByAuthor(stories, currentUser.username),
+    [stories, currentUser.username]
+  );
+
+  // Always derive live activeGroup so likes, reactions, views & deletions update in real time!
+  const activeGroup = useMemo(
+    () =>
+      activeAuthorId
+        ? groups.find((g) => g.authorId.toLowerCase() === activeAuthorId.toLowerCase()) || null
+        : null,
+    [groups, activeAuthorId]
+  );
+
+  useEffect(() => {
+    if (activeAuthorId && !activeGroup) {
+      setActiveAuthorId(null);
+    }
+  }, [activeAuthorId, activeGroup]);
+
   const myGroup = groups.find(
     (g) => g.authorName.toLowerCase() === currentUser.username.toLowerCase()
   );
@@ -777,27 +1318,36 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
     (g) => g.authorName.toLowerCase() !== currentUser.username.toLowerCase() && !g.hasUnseen
   );
 
+  const myTotalLikes = myGroup
+    ? myGroup.stories.reduce((sum, s) => sum + getMomentLikes(s).length, 0)
+    : 0;
+
   return (
     <div className="flex flex-col h-full w-full text-[#F5F5F7] overflow-hidden">
       <header className="h-14 sm:h-16 px-4 sm:px-6 shrink-0 glass-header flex items-center justify-between gap-2 select-none">
         <div>
-          <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-white">Stories</h2>
-          <p className="text-[11px] text-white/60">24-hour Status &amp; Updates</p>
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-white">Moments</h2>
+          <p className="text-[11px] text-white/60">24-hour Highlights &amp; Notes</p>
         </div>
-        <button
+        <motion.button
           type="button"
+          whileHover={{ scale: 1.03 }}
+          whileTap={{ scale: 0.94 }}
           onClick={() => setCreateOpen(true)}
           className="px-4 py-2 text-xs font-semibold glass-btn-primary flex items-center gap-1.5 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Add Status</span>
-        </button>
+          <span>Add Moment</span>
+        </motion.button>
       </header>
 
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
-        {/* My Status */}
-        <div
-          onClick={() => (myGroup ? setActiveGroup(myGroup) : setCreateOpen(true))}
+        {/* My Moments */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+          onClick={() => (myGroup ? setActiveAuthorId(myGroup.authorId) : setCreateOpen(true))}
           className="p-4 glass-panel flex items-center justify-between gap-3 cursor-pointer hover:bg-white/10 transition-colors"
         >
           <div className="flex items-center gap-3.5 min-w-0">
@@ -824,18 +1374,18 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
                   e.stopPropagation();
                   setCreateOpen(true);
                 }}
-                aria-label="Add new status"
+                aria-label="Add new moment"
                 className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#0A84FF] border-2 border-[#12121A] flex items-center justify-center text-white cursor-pointer"
               >
                 <Plus className="w-3 h-3 stroke-[3]" />
               </button>
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-white">My Status</p>
+              <p className="text-sm font-semibold text-white">My Moments</p>
               <p className="text-xs text-white/60 truncate">
                 {myGroup
-                  ? `${myGroup.stories.length} active · ${formatRelativeTime(myGroup.stories[myGroup.stories.length - 1].createdAt)}`
-                  : 'Tap to add a status update'}
+                  ? `${myGroup.stories.length} active · ${myTotalLikes} like${myTotalLikes === 1 ? '' : 's'} · ${formatRelativeTime(myGroup.stories[myGroup.stories.length - 1].createdAt)}`
+                  : 'Tap to share a photo, video, or note'}
               </p>
             </div>
           </div>
@@ -851,23 +1401,28 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
               + New
             </button>
           )}
-        </div>
+        </motion.div>
 
-        {/* Recent Updates */}
+        {/* New Moments */}
         {recent.length > 0 && (
           <div className="space-y-2.5">
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#64D2FF] px-1">
-              Recent Updates
+              New Moments
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {recent.map((g) => (
-                <button
+              {recent.map((g, idx) => (
+                <motion.button
                   key={g.authorId}
                   type="button"
-                  onClick={() => setActiveGroup(g)}
+                  initial={{ opacity: 0, y: 12, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.97 }}
+                  transition={{ type: 'spring', stiffness: 380, damping: 26, delay: idx * 0.05 }}
+                  onClick={() => setActiveAuthorId(g.authorId)}
                   className="p-3 glass-panel hover:bg-white/12 flex items-center gap-3 text-left cursor-pointer transition-colors"
                 >
-                  <div className="p-[2.5px] rounded-full bg-gradient-to-tr from-[#FF9F0A] via-[#FF375F] to-[#BF5AF2] shrink-0">
+                  <div className="p-[2.5px] rounded-full bg-gradient-to-tr from-[#64D2FF] via-[#BF5AF2] to-[#FF375F] shrink-0">
                     <div
                       className="w-11 h-11 rounded-full border-2 border-[#12121A] flex items-center justify-center font-bold text-white overflow-hidden"
                       style={{ backgroundColor: g.authorAvatarColor }}
@@ -882,28 +1437,33 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-white truncate">{g.authorName}</p>
                     <p className="text-xs text-white/60">
-                      {g.stories.length} update{g.stories.length > 1 ? 's' : ''} · {formatRelativeTime(g.stories[g.stories.length - 1].createdAt)}
+                      {g.stories.length} moment{g.stories.length > 1 ? 's' : ''} · {formatRelativeTime(g.stories[g.stories.length - 1].createdAt)}
                     </p>
                   </div>
-                </button>
+                </motion.button>
               ))}
             </div>
           </div>
         )}
 
-        {/* Viewed Updates */}
+        {/* Seen Moments */}
         {viewed.length > 0 && (
           <div className="space-y-2.5">
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-white/50 px-1">
-              Viewed Updates
+              Seen
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {viewed.map((g) => (
-                <button
+              {viewed.map((g, idx) => (
+                <motion.button
                   key={g.authorId}
                   type="button"
-                  onClick={() => setActiveGroup(g)}
-                  className="p-3 glass-panel opacity-80 hover:opacity-100 flex items-center gap-3 text-left cursor-pointer transition-all"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 0.85, y: 0 }}
+                  whileHover={{ opacity: 1, scale: 1.02 }}
+                  whileTap={{ scale: 0.97 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 28, delay: idx * 0.04 }}
+                  onClick={() => setActiveAuthorId(g.authorId)}
+                  className="p-3 glass-panel hover:bg-white/10 flex items-center gap-3 text-left cursor-pointer transition-colors"
                 >
                   <div className="p-[2px] rounded-full bg-white/25 shrink-0">
                     <div
@@ -923,18 +1483,22 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
                       {formatRelativeTime(g.stories[g.stories.length - 1].createdAt)}
                     </p>
                   </div>
-                </button>
+                </motion.button>
               ))}
             </div>
           </div>
         )}
 
         {recent.length === 0 && viewed.length === 0 && !myGroup && (
-          <div className="py-16 text-center space-y-2 text-white/55">
-            <CircleDashed className="w-10 h-10 mx-auto opacity-45" />
-            <p className="text-sm font-semibold text-white/80">No active stories yet</p>
-            <p className="text-xs">Post a photo, video, or text status — it disappears in 24 hours.</p>
-          </div>
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="py-16 text-center space-y-2 text-white/55"
+          >
+            <Sparkles className="w-10 h-10 mx-auto opacity-45 text-[#64D2FF]" />
+            <p className="text-sm font-semibold text-white/80">No active moments yet</p>
+            <p className="text-xs">Share a photo, video, or note — it fades away in 24 hours.</p>
+          </motion.div>
         )}
       </div>
 
@@ -948,7 +1512,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
         group={activeGroup}
         currentUser={currentUser}
         registeredUsers={registeredUsers}
-        onClose={() => setActiveGroup(null)}
+        onClose={() => setActiveAuthorId(null)}
         onReplyToStory={onReplyToStory}
       />
     </div>

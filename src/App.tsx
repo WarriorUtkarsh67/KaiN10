@@ -652,7 +652,7 @@ export default function App() {
     const chatId = await createOrGetDirectChatDoc(currentUser, targetUser);
     handleSendDirectMessage(chatId, text.trim(), {
       storyReplyId: story.id,
-      storyReplyCaption: story.caption || (story.type === 'video' ? 'Video story' : 'Photo story'),
+      storyReplyCaption: story.caption || (story.type === 'video' ? 'Video moment' : 'Photo moment'),
     });
     setActiveChatId(chatId);
     setCurrentTab('chats');

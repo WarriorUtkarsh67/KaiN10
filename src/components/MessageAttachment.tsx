@@ -157,7 +157,7 @@ export const MessageAttachment: React.FC<MessageAttachmentProps> = ({
     return (
       <div className="mb-1.5 px-2.5 py-1.5 rounded-[12px] bg-black/25 border-l-2 border-[#BF5AF2] text-[11px] text-white/80">
         <span className="font-semibold text-[#BF5AF2] block text-[10px]">
-          Replied to story
+          Replied to moment
         </span>
         {message.storyReplyCaption && (
           <span className="line-clamp-1 opacity-80">{message.storyReplyCaption}</span>

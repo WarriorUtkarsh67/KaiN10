@@ -20,7 +20,7 @@ import {
   isUserTrulyOnline,
 } from '../types';
 import { CreatorBadge } from './CreatorBadge';
-import { StoriesStrip, CreateStoryModal, StoryViewerModal, StoryGroup } from './StoriesView';
+import { StoriesStrip, CreateStoryModal, StoryViewerModal, groupStoriesByAuthor } from './StoriesView';
 import { CreateGroupModal } from './ChatModals';
 import {
   sendFriendRequest,
@@ -67,7 +67,11 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const [createStoryOpen, setCreateStoryOpen] = useState(false);
-  const [activeStoryGroup, setActiveStoryGroup] = useState<StoryGroup | null>(null);
+  const [activeMomentAuthorId, setActiveMomentAuthorId] = useState<string | null>(null);
+  const liveMomentGroups = groupStoriesByAuthor(stories, currentUser.username);
+  const activeStoryGroup = activeMomentAuthorId
+    ? liveMomentGroups.find((g) => g.authorId.toLowerCase() === activeMomentAuthorId.toLowerCase()) || null
+    : null;
   const noticeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -201,7 +205,7 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
             stories={stories}
             currentUser={currentUser}
             onAddStory={() => setCreateStoryOpen(true)}
-            onOpenGroup={(g) => setActiveStoryGroup(g)}
+            onOpenGroup={(g) => setActiveMomentAuthorId(g.authorId)}
           />
 
           <div className="px-3.5 py-2.5 space-y-2 shrink-0">
@@ -589,7 +593,7 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
         group={activeStoryGroup}
         currentUser={currentUser}
         registeredUsers={registeredUsers}
-        onClose={() => setActiveStoryGroup(null)}
+        onClose={() => setActiveMomentAuthorId(null)}
         onReplyToStory={onReplyToStory}
       />
     </div>

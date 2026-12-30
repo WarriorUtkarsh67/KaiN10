@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { MessageSquare, User, CircleDashed, Settings } from 'lucide-react';
+import { MessageSquare, User, Sparkles, Settings } from 'lucide-react';
 import { AppTab } from '../types';
 
 interface MobileBottomNavProps {
@@ -40,10 +40,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     },
     {
       id: 'stories',
-      label: 'Stories',
+      label: 'Moments',
       icon: (
         <div className="relative">
-          <CircleDashed className="w-5 h-5" />
+          <Sparkles className="w-5 h-5" />
           {unseenStoriesCount > 0 && (
             <span className="absolute -top-0.5 -right-1 w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-[#FF375F] to-[#BF5AF2] border border-[#12121A]" />
           )}
