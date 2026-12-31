@@ -11,6 +11,9 @@ import {
   UserPlus,
   Heart,
   Sparkles,
+  Send,
+  Reply,
+  Check,
 } from 'lucide-react';
 import { AppNotification, NotificationKind, formatRelativeTime } from '../types';
 import { useBackHandler } from '../utils/backHistory';
@@ -56,95 +59,282 @@ function getKindMeta(kind: NotificationKind, metaEmoji?: string) {
   }
 }
 
-// -------------------- FLOATING IN-APP TOAST BANNER --------------------
+// -------------------- FULL-WIDTH HEADS-UP BANNER (WHATSAPP / iOS STYLE) --------------------
 interface NotificationToastProps {
   notification: AppNotification | null;
   onDismiss: () => void;
   onOpen: (notification: AppNotification) => void;
+  onQuickReply?: (chatId: string, text: string, notificationId: string) => Promise<void> | void;
+  onMarkRead?: (notificationId: string) => void;
+  onAcceptRequest?: (requestId: string, notificationId: string) => Promise<void> | void;
+  onDeclineRequest?: (requestId: string, notificationId: string) => Promise<void> | void;
 }
 
 export const NotificationToast: React.FC<NotificationToastProps> = ({
   notification,
   onDismiss,
   onOpen,
+  onQuickReply,
+  onMarkRead,
+  onAcceptRequest,
+  onDeclineRequest,
 }) => {
   const [hovered, setHovered] = useState(false);
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!notification || hovered) return;
+    setReplyOpen(false);
+    setReplyText('');
+    setBusy(false);
+  }, [notification?.id]);
+
+  useEffect(() => {
+    if (!notification || hovered || replyOpen || busy) return;
     const timer = window.setTimeout(() => {
       onDismiss();
-    }, 4500);
+    }, 5500);
     return () => window.clearTimeout(timer);
-  }, [notification?.id, hovered, onDismiss]);
+  }, [notification?.id, hovered, replyOpen, busy, onDismiss]);
+
+  const handleReplySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!notification?.chatId || !replyText.trim() || !onQuickReply || busy) return;
+    setBusy(true);
+    try {
+      await onQuickReply(notification.chatId, replyText.trim(), notification.id);
+      setReplyText('');
+      setReplyOpen(false);
+      onDismiss();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const canQuickReply = Boolean(
+    notification?.kind === 'message' && notification.chatId && onQuickReply
+  );
+  const canHandleRequest = Boolean(
+    notification?.kind === 'friend_request' && notification.requestId && (onAcceptRequest || onDeclineRequest)
+  );
+  const canMarkRead = Boolean(notification && onMarkRead && !notification.read);
+  const isMoment =
+    notification?.kind === 'moment_like' ||
+    notification?.kind === 'moment_reaction' ||
+    notification?.kind === 'moment_new';
 
   const content = (
-    <div className="fixed top-[max(0.75rem,env(safe-area-inset-top))] inset-x-0 z-[9998] flex justify-center px-3 pointer-events-none">
+    <div className="fixed top-0 inset-x-0 z-[9998] px-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-4 sm:pt-3 flex justify-center pointer-events-none">
       <AnimatePresence mode="wait">
         {notification && (
           <motion.div
             key={notification.id}
             role="status"
             aria-live="polite"
-            initial={{ opacity: 0, y: -28, scale: 0.92, filter: 'blur(8px)' }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, y: -20, scale: 0.94, filter: 'blur(6px)' }}
-            transition={{ type: 'spring', stiffness: 420, damping: 28, mass: 0.8 }}
+            drag="y"
+            dragConstraints={{ top: -140, bottom: 0 }}
+            dragElastic={0.18}
+            onDragEnd={(_e, info) => {
+              if (info.offset.y < -42 || info.velocity.y < -320) {
+                onDismiss();
+              }
+            }}
+            initial={{ opacity: 0, y: -110, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -100, scale: 0.97 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 32, mass: 0.82 }}
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
-            onClick={() => onOpen(notification)}
-            className="pointer-events-auto w-full max-w-[380px] pl-2.5 pr-2 py-2.5 rounded-[22px] bg-[#161622]/88 backdrop-blur-2xl border border-white/22 shadow-[0_18px_50px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.22)] flex items-center gap-3 cursor-pointer"
+            onClick={() => {
+              if (!replyOpen) onOpen(notification);
+            }}
+            className="pointer-events-auto w-full max-w-[460px] rounded-[22px] bg-[#141722]/94 backdrop-blur-2xl border border-white/22 shadow-[0_18px_52px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.24)] overflow-hidden cursor-pointer touch-pan-x"
           >
-            {/* Avatar with kind badge */}
-            <div className="relative shrink-0">
-              <div
-                className="w-10 h-10 rounded-full flex items-center justify-center text-xs font-bold text-white overflow-hidden glass-avatar-ring"
-                style={{ backgroundColor: notification.avatarColor || '#0A84FF' }}
-              >
-                {notification.avatarUrl ? (
-                  <img
-                    src={notification.avatarUrl}
-                    alt={notification.title}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  (notification.title || 'K').slice(0, 1).toUpperCase()
-                )}
+            {/* App header row (like WhatsApp / Android / iOS top heads-up banner) */}
+            <div className="px-3.5 pt-2.5 pb-1 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="w-4 h-4 rounded-full bg-gradient-to-tr from-[#0A84FF] to-[#64D2FF] flex items-center justify-center shrink-0">
+                  <MessageSquare className="w-2.5 h-2.5 text-white" />
+                </span>
+                <span className="text-[11px] font-semibold text-white/80 tracking-tight">
+                  Kai Chat
+                </span>
+                <span className="text-[10px] text-white/40">•</span>
+                <span className="text-[10.5px] text-white/50">now</span>
               </div>
-              <span
-                className={`absolute -bottom-0.5 -right-0.5 w-4.5 h-4.5 rounded-full flex items-center justify-center border-[1.5px] border-[#161622] ${
-                  getKindMeta(notification.kind, notification.metaEmoji).bg
-                }`}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDismiss();
+                }}
+                aria-label="Dismiss notification"
+                className="w-6 h-6 rounded-full hover:bg-white/12 text-white/55 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
               >
-                {getKindMeta(notification.kind, notification.metaEmoji).icon}
-              </span>
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
 
-            {/* Text */}
-            <div className="min-w-0 flex-1 text-left">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[13px] font-semibold text-white truncate">
+            {/* Avatar + Sender + Message Body */}
+            <div className="px-3.5 pb-2.5 flex items-start gap-3">
+              <div className="relative shrink-0 mt-0.5">
+                <div
+                  className="w-11 h-11 rounded-full flex items-center justify-center text-sm font-bold text-white overflow-hidden glass-avatar-ring"
+                  style={{ backgroundColor: notification.avatarColor || '#0A84FF' }}
+                >
+                  {notification.avatarUrl ? (
+                    <img
+                      src={notification.avatarUrl}
+                      alt={notification.title}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    (notification.title || 'K').slice(0, 1).toUpperCase()
+                  )}
+                </div>
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 w-4.5 h-4.5 rounded-full flex items-center justify-center border-[1.5px] border-[#141722] ${
+                    getKindMeta(notification.kind, notification.metaEmoji).bg
+                  }`}
+                >
+                  {getKindMeta(notification.kind, notification.metaEmoji).icon}
+                </span>
+              </div>
+
+              <div className="min-w-0 flex-1 text-left">
+                <p className="text-[14px] font-semibold text-white leading-snug truncate">
                   {notification.title}
                 </p>
-                <span className="text-[10px] text-white/50 shrink-0">Now</span>
+                <p className="text-[12.5px] text-white/80 leading-snug line-clamp-2 mt-0.5">
+                  {notification.body}
+                </p>
               </div>
-              <p className="text-[11.5px] text-white/75 truncate leading-snug">
-                {notification.body}
-              </p>
             </div>
 
-            {/* Dismiss */}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDismiss();
-              }}
-              aria-label="Dismiss notification"
-              className="w-7 h-7 rounded-full hover:bg-white/12 text-white/55 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            {/* Inline Reply Box (WhatsApp quick reply right inside top banner) */}
+            <AnimatePresence>
+              {replyOpen && canQuickReply && (
+                <motion.form
+                  onSubmit={handleReplySubmit}
+                  onClick={(e) => e.stopPropagation()}
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.16 }}
+                  className="px-3.5 pb-2.5 overflow-hidden"
+                >
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      placeholder={`Reply to ${notification.title}...`}
+                      className="flex-1 min-w-0 px-3.5 py-2 rounded-full bg-white/10 border border-white/18 text-xs text-white placeholder:text-white/45 focus:outline-hidden focus:border-[#64D2FF]/60"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!replyText.trim() || busy}
+                      aria-label="Send reply"
+                      className="w-8 h-8 rounded-full glass-btn-primary flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </motion.form>
+              )}
+            </AnimatePresence>
+
+            {/* Quick Action Bar */}
+            {(canQuickReply || canHandleRequest || canMarkRead || isMoment) && !replyOpen && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="px-3.5 py-2 border-t border-white/10 bg-white/[0.03] flex items-center gap-2 flex-wrap"
+              >
+                {canQuickReply && (
+                  <button
+                    type="button"
+                    onClick={() => setReplyOpen(true)}
+                    className="px-3 py-1 rounded-full bg-[#0A84FF]/22 hover:bg-[#0A84FF]/34 border border-[#64D2FF]/35 text-[11.5px] font-semibold text-[#7AD6FF] flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Reply className="w-3 h-3" />
+                    <span>Reply</span>
+                  </button>
+                )}
+
+                {canHandleRequest && notification.requestId && (
+                  <>
+                    {onAcceptRequest && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          try {
+                            await onAcceptRequest(notification.requestId!, notification.id);
+                          } finally {
+                            setBusy(false);
+                            onDismiss();
+                          }
+                        }}
+                        className="px-3 py-1 rounded-full bg-[#30D158]/22 hover:bg-[#30D158]/34 border border-[#30D158]/40 text-[11.5px] font-semibold text-[#64E886] flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40"
+                      >
+                        <Check className="w-3 h-3" />
+                        <span>Accept</span>
+                      </button>
+                    )}
+                    {onDeclineRequest && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          try {
+                            await onDeclineRequest(notification.requestId!, notification.id);
+                          } finally {
+                            setBusy(false);
+                            onDismiss();
+                          }
+                        }}
+                        className="px-3 py-1 rounded-full bg-white/10 hover:bg-[#FF453A]/25 border border-white/14 text-[11.5px] font-medium text-white/80 hover:text-[#FF8A80] cursor-pointer transition-colors disabled:opacity-40"
+                      >
+                        Decline
+                      </button>
+                    )}
+                  </>
+                )}
+
+                {isMoment && (
+                  <button
+                    type="button"
+                    onClick={() => onOpen(notification)}
+                    className="px-3 py-1 rounded-full bg-[#BF5AF2]/22 hover:bg-[#BF5AF2]/32 border border-[#BF5AF2]/35 text-[11.5px] font-semibold text-[#E0A8FF] cursor-pointer transition-colors"
+                  >
+                    View Moment
+                  </button>
+                )}
+
+                {canMarkRead && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onMarkRead?.(notification.id);
+                      onDismiss();
+                    }}
+                    className="ml-auto px-2.5 py-1 rounded-full hover:bg-white/10 text-[11.5px] font-medium text-white/65 hover:text-white cursor-pointer transition-colors"
+                  >
+                    Mark as read
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Native-style swipe-up grab handle */}
+            <div className="py-1 flex justify-center pointer-events-none">
+              <span className="w-9 h-[3px] rounded-full bg-white/22" />
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

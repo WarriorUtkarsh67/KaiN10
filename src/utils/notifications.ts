@@ -147,15 +147,32 @@ export async function showBrowserNotification({
     try {
       const reg = await registerNotificationServiceWorker();
       if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification(title, {
+        const isMsg = data?.kind === 'message';
+        const baseOpts: NotificationOptions = {
           body,
           tag,
           icon: '/icon-192.png',
           badge: '/favicon-32x32.png',
           data: data || null,
-          renotify: true,
-        } as NotificationOptions);
-        return true;
+        };
+        try {
+          await reg.showNotification(title, {
+            ...baseOpts,
+            vibrate: [180, 70, 180],
+            renotify: true,
+            actions: isMsg
+              ? [
+                  { action: 'open', title: 'Reply' },
+                  { action: 'mark_read', title: 'Mark read' },
+                ]
+              : [{ action: 'open', title: 'Open' }],
+          } as NotificationOptions);
+          return true;
+        } catch {
+          // Retry without actions/vibrate if browser restricts them
+          await reg.showNotification(title, baseOpts);
+          return true;
+        }
       }
     } catch {
       // Fall through to window Notification constructor

@@ -47,6 +47,8 @@ import {
   removeFriend,
   toggleBlockUser,
   sendFriendRequest,
+  acceptFriendRequest,
+  declineFriendRequest,
   deleteDirectMessage,
   toggleDirectMessageReaction,
   markDirectMessagesRead,
@@ -215,6 +217,8 @@ export default function App() {
     const onSwMessage = (event: MessageEvent) => {
       if (event.data?.type === 'KAI_NOTIF_CLICK' && event.data?.payload) {
         handleOpenNotificationRef.current(event.data.payload as AppNotification);
+      } else if (event.data?.type === 'KAI_NOTIF_MARK_READ' && event.data?.payload?.id) {
+        handleMarkNotificationRead(String(event.data.payload.id));
       }
     };
     navigator.serviceWorker.addEventListener('message', onSwMessage);
@@ -1473,11 +1477,36 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Floating Notification Banner Toast */}
+        {/* Full-width WhatsApp-style Top Heads-Up Notification Banner */}
         <NotificationToast
           notification={activeToast}
           onDismiss={() => setActiveToast(null)}
           onOpen={handleOpenNotification}
+          onMarkRead={handleMarkNotificationRead}
+          onQuickReply={async (chatId, text, notifId) => {
+            handleMarkNotificationRead(notifId);
+            await handleSendDirectMessage(chatId, text);
+          }}
+          onAcceptRequest={async (requestId, notifId) => {
+            handleMarkNotificationRead(notifId);
+            if (!currentUser) return;
+            const req = incomingFriendRequests.find((r) => r.id === requestId);
+            if (!req) return;
+            try {
+              await acceptFriendRequest(req, currentUser.username);
+              sound.playSend();
+            } catch (err) {
+              console.warn('acceptFriendRequest banner error:', err);
+            }
+          }}
+          onDeclineRequest={async (requestId, notifId) => {
+            handleMarkNotificationRead(notifId);
+            try {
+              await declineFriendRequest(requestId);
+            } catch (err) {
+              console.warn('declineFriendRequest banner error:', err);
+            }
+          }}
         />
 
         {/* Notification Center Drawer/Sheet */}
