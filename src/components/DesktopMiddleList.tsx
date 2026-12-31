@@ -16,6 +16,9 @@ interface DesktopMiddleListProps {
   sentRequests: string[];
   onAddFriend: (targetUsername: string) => void;
   onInspectUser?: (user: UserProfile) => void;
+  unreadNotificationsCount?: number;
+  onOpenNotifications?: () => void;
+  openInboxNonce?: number;
 }
 
 export const DesktopMiddleList: React.FC<DesktopMiddleListProps> = ({
@@ -32,6 +35,9 @@ export const DesktopMiddleList: React.FC<DesktopMiddleListProps> = ({
   sentRequests,
   onAddFriend,
   onInspectUser,
+  unreadNotificationsCount,
+  onOpenNotifications,
+  openInboxNonce,
 }) => {
   return (
     <div className="w-[290px] xl:w-[320px] shrink-0 h-full glass-panel flex flex-col overflow-hidden">
@@ -49,6 +55,9 @@ export const DesktopMiddleList: React.FC<DesktopMiddleListProps> = ({
         sentRequests={sentRequests}
         onAddFriend={onAddFriend}
         onInspectUser={onInspectUser}
+        unreadNotificationsCount={unreadNotificationsCount}
+        onOpenNotifications={onOpenNotifications}
+        openInboxNonce={openInboxNonce}
       />
     </div>
   );

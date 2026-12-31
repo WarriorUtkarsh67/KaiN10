@@ -3,6 +3,11 @@ export interface AppPreferences {
   typingIndicators: boolean;
   showOnlineStatus: boolean;
   defaultWallpaperId: string;
+  notificationsEnabled: boolean;
+  browserNotifications: boolean;
+  notifyMessages: boolean;
+  notifyFriendRequests: boolean;
+  notifyMoments: boolean;
 }
 
 const PREFS_KEY = 'kai_chat_prefs';
@@ -12,6 +17,11 @@ const DEFAULT_PREFS: AppPreferences = {
   typingIndicators: true,
   showOnlineStatus: true,
   defaultWallpaperId: 'default',
+  notificationsEnabled: true,
+  browserNotifications: false,
+  notifyMessages: true,
+  notifyFriendRequests: true,
+  notifyMoments: true,
 };
 
 export function loadAppPreferences(): AppPreferences {
@@ -27,6 +37,11 @@ export function loadAppPreferences(): AppPreferences {
         typeof parsed?.defaultWallpaperId === 'string' && parsed.defaultWallpaperId.trim()
           ? parsed.defaultWallpaperId
           : 'default',
+      notificationsEnabled: parsed?.notificationsEnabled !== false,
+      browserNotifications: parsed?.browserNotifications === true,
+      notifyMessages: parsed?.notifyMessages !== false,
+      notifyFriendRequests: parsed?.notifyFriendRequests !== false,
+      notifyMoments: parsed?.notifyMoments !== false,
     };
   } catch {
     return { ...DEFAULT_PREFS };

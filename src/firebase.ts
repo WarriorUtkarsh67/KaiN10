@@ -777,6 +777,8 @@ export async function publishDirectMessage(
     cleanForFirestore({
       lastMessageText: (previewText || 'Message').slice(0, 500),
       lastMessageTime: new Date().toISOString(),
+      lastMessageSenderId: message.senderId,
+      lastMessageSenderName: (message.senderName || 'Friend').slice(0, 64),
     }),
     { merge: true }
   );
@@ -828,10 +830,12 @@ export async function deleteDirectMessage(
           previewText = 'Sent an image';
         }
       }
-      await updateDoc(chatDocRef, {
+      await updateDoc(chatDocRef, cleanForFirestore({
         lastMessageText: (previewText || 'Message').slice(0, 500),
         lastMessageTime: latest.createdAt || new Date().toISOString(),
-      });
+        lastMessageSenderId: latest.senderId || undefined,
+        lastMessageSenderName: latest.senderName ? String(latest.senderName).slice(0, 64) : undefined,
+      }));
     }
   } catch {
     // Best-effort preview refresh
@@ -922,6 +926,10 @@ export function subscribeToUserChats(
                   ? rawTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                   : 'Just now',
                 lastMessageSortMs: isValidTime ? rawTime.getTime() : 0,
+                lastMessageSenderId:
+                  typeof data.lastMessageSenderId === 'string' ? data.lastMessageSenderId : undefined,
+                lastMessageSenderName:
+                  typeof data.lastMessageSenderName === 'string' ? data.lastMessageSenderName : undefined,
                 unreadCount: 0,
                 isGroup,
                 groupName: data.groupName || undefined,

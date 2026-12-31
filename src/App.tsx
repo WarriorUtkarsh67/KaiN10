@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
-import { AppTab, UserProfile, ChatMessage, ChatAttachment, DirectConversation, FriendRequest, StoryItem, isUserTrulyOnline } from './types';
+import { AppTab, UserProfile, ChatMessage, ChatAttachment, DirectConversation, FriendRequest, StoryItem, AppNotification, isUserTrulyOnline } from './types';
 import { LoginScreen } from './components/LoginScreen';
 import { ChatsTab } from './components/ChatsTab';
 import { DirectChatRoom } from './components/DirectChatRoom';
@@ -12,8 +12,22 @@ import { DesktopMiddleList } from './components/DesktopMiddleList';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { UserProfileCardModal } from './components/UserProfileCardModal';
 import { LiquidBackground } from './components/LiquidBackground';
+import { NotificationToast, NotificationsSheet } from './components/NotificationsCenter';
 import { sound } from './utils/sound';
-import { AppPreferences, loadAppPreferences } from './utils/preferences';
+import { AppPreferences, loadAppPreferences, saveAppPreferences } from './utils/preferences';
+import {
+  BrowserPermissionState,
+  loadNotifications,
+  saveNotifications,
+  clearStoredNotifications,
+  isChatMuted,
+  playNotificationChime,
+  getBrowserNotificationPermission,
+  requestBrowserNotificationPermission,
+  showBrowserNotification,
+  registerNotificationServiceWorker,
+  updateAppBadge,
+} from './utils/notifications';
 import { useBackHandler, useRootBackGuard } from './utils/backHistory';
 import {
   publishDirectMessage,
@@ -128,8 +142,175 @@ export default function App() {
   const [selectedProfileUser, setSelectedProfileUser] = useState<UserProfile | null>(null);
   const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPreferences());
   const [showExitHint, setShowExitHint] = useState(false);
+  const [notifications, setNotifications] = useState<AppNotification[]>(() => {
+    const saved = loadSavedUser();
+    return saved?.id ? loadNotifications(saved.id) : [];
+  });
+  const [activeToast, setActiveToast] = useState<AppNotification | null>(null);
+  const [notifCenterOpen, setNotifCenterOpen] = useState(false);
+  const [openInboxNonce, setOpenInboxNonce] = useState(0);
+  const [browserPermission, setBrowserPermission] = useState<BrowserPermissionState>(() =>
+    getBrowserNotificationPermission()
+  );
   const exitHintTimerRef = useRef<number | null>(null);
   const tabHistoryRef = useRef<AppTab[]>([]);
+
+  // Live refs for snapshot notification diffing (avoids stale closures)
+  const prefsRef = useRef(appPrefs);
+  const currentTabRef = useRef(currentTab);
+  const activeChatIdRef = useRef(activeChatId);
+  const currentUserRef = useRef(currentUser);
+  const registeredUsersRef = useRef<UserProfile[]>([]);
+  const lastSelfSentAtRef = useRef<Map<string, number>>(new Map());
+  const chatsReadyRef = useRef(false);
+  const prevChatMsRef = useRef<Map<string, number>>(new Map());
+  const reqsReadyRef = useRef(false);
+  const prevReqIdsRef = useRef<Set<string>>(new Set());
+  const storiesReadyRef = useRef(false);
+  const prevStoryIdsRef = useRef<Set<string>>(new Set());
+  const prevStoryReactionsRef = useRef<Map<string, Record<string, string[]>>>(new Map());
+
+  useEffect(() => {
+    prefsRef.current = appPrefs;
+  }, [appPrefs]);
+  useEffect(() => {
+    currentTabRef.current = currentTab;
+  }, [currentTab]);
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
+  // Reload per-user notification history whenever the logged-in user changes
+  useEffect(() => {
+    chatsReadyRef.current = false;
+    prevChatMsRef.current.clear();
+    reqsReadyRef.current = false;
+    prevReqIdsRef.current.clear();
+    storiesReadyRef.current = false;
+    prevStoryIdsRef.current.clear();
+    prevStoryReactionsRef.current.clear();
+    setActiveToast(null);
+    setNotifCenterOpen(false);
+    if (currentUser?.id) {
+      setNotifications(loadNotifications(currentUser.id));
+    } else {
+      setNotifications([]);
+    }
+  }, [currentUser?.id]);
+
+  // Sync browser notification permission when window regains focus
+  useEffect(() => {
+    const syncPerm = () => setBrowserPermission(getBrowserNotificationPermission());
+    window.addEventListener('focus', syncPerm);
+    registerNotificationServiceWorker();
+    return () => window.removeEventListener('focus', syncPerm);
+  }, []);
+
+  // Deep-link when user clicks an OS notification handled by /sw.js
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'KAI_NOTIF_CLICK' && event.data?.payload) {
+        handleOpenNotificationRef.current(event.data.payload as AppNotification);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, []);
+
+  const handleOpenNotificationRef = useRef<(n: AppNotification) => void>(() => {});
+
+  const emitNotification = useCallback(
+    (
+      notif: AppNotification,
+      options?: { suppressBanner?: boolean; forceBanner?: boolean }
+    ) => {
+      const user = currentUserRef.current;
+      if (!user?.id) return;
+      const prefs = prefsRef.current;
+
+      setNotifications((prev) => {
+        if (prev.some((p) => p.id === notif.id)) return prev;
+        const next = [notif, ...prev].slice(0, 60);
+        saveNotifications(user.id, next);
+        return next;
+      });
+
+      const showPopup =
+        options?.forceBanner || (!options?.suppressBanner && prefs.notificationsEnabled);
+
+      if (showPopup) {
+        setActiveToast(notif);
+        playNotificationChime();
+      }
+
+      if (
+        (options?.forceBanner || (!options?.suppressBanner && prefs.browserNotifications)) &&
+        getBrowserNotificationPermission() === 'granted' &&
+        (options?.forceBanner || document.visibilityState !== 'visible' || !options?.suppressBanner)
+      ) {
+        showBrowserNotification({
+          title: notif.title,
+          body: notif.body,
+          tag: notif.id,
+          data: {
+            id: notif.id,
+            kind: notif.kind,
+            chatId: notif.chatId,
+            authorId: notif.authorId,
+            requestId: notif.requestId,
+          },
+          onClick: () => handleOpenNotificationRef.current(notif),
+        });
+      }
+    },
+    []
+  );
+
+  const handleMarkNotificationRead = useCallback((id: string) => {
+    const user = currentUserRef.current;
+    setNotifications((prev) => {
+      const next = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
+      if (user?.id) saveNotifications(user.id, next);
+      return next;
+    });
+  }, []);
+
+  const handleMarkAllNotificationsRead = useCallback(() => {
+    const user = currentUserRef.current;
+    setNotifications((prev) => {
+      const next = prev.map((n) => ({ ...n, read: true }));
+      if (user?.id) saveNotifications(user.id, next);
+      return next;
+    });
+  }, []);
+
+  const handleRemoveNotification = useCallback((id: string) => {
+    const user = currentUserRef.current;
+    setNotifications((prev) => {
+      const next = prev.filter((n) => n.id !== id);
+      if (user?.id) saveNotifications(user.id, next);
+      return next;
+    });
+  }, []);
+
+  const handleClearNotifications = useCallback(() => {
+    const user = currentUserRef.current;
+    setNotifications([]);
+    if (user?.id) clearStoredNotifications(user.id);
+  }, []);
+
+  const handleEnableBrowserAlerts = useCallback(async () => {
+    const perm = await requestBrowserNotificationPermission();
+    setBrowserPermission(perm);
+    if (perm === 'granted') {
+      const nextPrefs = saveAppPreferences({ browserNotifications: true });
+      setAppPrefs(nextPrefs);
+    }
+  }, []);
 
   const handleSelectTab = useCallback(
     (tab: AppTab) => {
@@ -244,6 +425,7 @@ export default function App() {
   // Real-time Firestore subscription to ALL registered users (and keep currentUser fully synced)
   useEffect(() => {
     const unsubscribeUsers = subscribeToRegisteredUsers((users) => {
+      registeredUsersRef.current = users;
       setRegisteredUsers(users);
 
       setCurrentUser((prev) => {
@@ -296,6 +478,27 @@ export default function App() {
     const unsubscribeReqs = subscribeToIncomingFriendRequests(
       currentUser.username,
       (reqs) => {
+        if (!reqsReadyRef.current) {
+          reqsReadyRef.current = true;
+          prevReqIdsRef.current = new Set(reqs.map((r) => r.id));
+        } else if (prefsRef.current.notifyFriendRequests) {
+          for (const req of reqs) {
+            if (!prevReqIdsRef.current.has(req.id)) {
+              emitNotification({
+                id: `req-${req.id}`,
+                kind: 'friend_request',
+                title: req.fromUsername,
+                body: 'Sent you a friend request',
+                avatarColor: req.fromAvatarColor || '#30D158',
+                avatarUrl: req.fromAvatarUrl,
+                createdAt: req.createdAt || new Date().toISOString(),
+                read: false,
+                requestId: req.id,
+              });
+            }
+          }
+        }
+        prevReqIdsRef.current = new Set(reqs.map((r) => r.id));
         setIncomingFriendRequests(reqs);
       }
     );
@@ -303,7 +506,7 @@ export default function App() {
     return () => {
       unsubscribeReqs();
     };
-  }, [currentUser?.username]);
+  }, [currentUser?.username, emitNotification]);
 
   // Real-time Firestore subscription to outgoing friend requests sent by this user
   useEffect(() => {
@@ -352,13 +555,70 @@ export default function App() {
       const uniqueChats = Array.from(
         new Map(realChats.map((c) => [c.id, c])).values()
       );
+
+      if (!chatsReadyRef.current) {
+        chatsReadyRef.current = true;
+        const seed = new Map<string, number>();
+        for (const c of uniqueChats) {
+          seed.set(c.id, c.lastMessageSortMs || 0);
+        }
+        prevChatMsRef.current = seed;
+      } else {
+        const self = currentUserRef.current;
+        const selfIdLower = (self?.id || '').toLowerCase();
+        const selfNameLower = (self?.username || '').toLowerCase();
+
+        for (const c of uniqueChats) {
+          const prevMs = prevChatMsRef.current.get(c.id) ?? 0;
+          const nextMs = c.lastMessageSortMs || 0;
+          if (nextMs > prevMs && c.lastMessageText && c.lastMessageText !== 'Message deleted') {
+            const senderIdLower = (c.lastMessageSenderId || '').toLowerCase();
+            const senderNameLower = (c.lastMessageSenderName || '').toLowerCase();
+            const lastSelfSent = lastSelfSentAtRef.current.get(c.id) || 0;
+            const sentByMe =
+              (senderIdLower && senderIdLower === selfIdLower) ||
+              (senderNameLower && senderNameLower === selfNameLower) ||
+              (!senderIdLower && Date.now() - lastSelfSent < 8000);
+
+            if (!sentByMe && prefsRef.current.notifyMessages && !isChatMuted(c.id)) {
+              const isViewingThisChat =
+                document.visibilityState === 'visible' &&
+                currentTabRef.current === 'chats' &&
+                activeChatIdRef.current === c.id;
+              const title = c.isGroup
+                ? c.groupName || c.participantName
+                : c.lastMessageSenderName || c.participantName;
+              const body = c.isGroup && c.lastMessageSenderName
+                ? `${c.lastMessageSenderName}: ${c.lastMessageText}`
+                : c.lastMessageText;
+
+              emitNotification(
+                {
+                  id: `msg-${c.id}-${nextMs}`,
+                  kind: 'message',
+                  title,
+                  body,
+                  avatarColor: c.avatarColor || '#0A84FF',
+                  avatarUrl: c.avatarUrl,
+                  createdAt: new Date(nextMs).toISOString(),
+                  read: isViewingThisChat,
+                  chatId: c.id,
+                },
+                { suppressBanner: isViewingThisChat }
+              );
+            }
+          }
+          prevChatMsRef.current.set(c.id, nextMs);
+        }
+      }
+
       setDirectConversations(uniqueChats);
     });
 
     return () => {
       unsubscribeChats();
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, emitNotification]);
 
   // Real-time Firestore subscription to active direct chat messages
   const subscribedDmChatId = activeChatId || directConversations[0]?.id || null;
@@ -380,11 +640,95 @@ export default function App() {
   // Real-time Firestore subscription for active Stories (24h)
   useEffect(() => {
     if (!currentUser?.id) return;
-    const unsubStories = subscribeToActiveStories((liveStories) => setStories(liveStories));
+    const unsubStories = subscribeToActiveStories((liveStories) => {
+      const self = currentUserRef.current;
+      const selfIdLower = (self?.id || '').toLowerCase();
+      const selfNameLower = (self?.username || '').toLowerCase();
+
+      if (!storiesReadyRef.current) {
+        storiesReadyRef.current = true;
+        prevStoryIdsRef.current = new Set(liveStories.map((s) => s.id));
+        const reactMap = new Map<string, Record<string, string[]>>();
+        for (const s of liveStories) {
+          reactMap.set(s.id, s.reactions || {});
+        }
+        prevStoryReactionsRef.current = reactMap;
+      } else {
+        if (prefsRef.current.notifyMoments) {
+          for (const s of liveStories) {
+            const isOwnStory =
+              s.authorId.toLowerCase() === selfIdLower ||
+              s.authorName.toLowerCase() === selfNameLower;
+
+            // New Moment posted by someone else
+            if (!isOwnStory && !prevStoryIdsRef.current.has(s.id)) {
+              emitNotification({
+                id: `moment-new-${s.id}`,
+                kind: 'moment_new',
+                title: s.authorName,
+                body: s.music
+                  ? `Posted a Moment with "${s.music.title}"`
+                  : 'Posted a new Moment',
+                avatarColor: s.authorAvatarColor || '#BF5AF2',
+                avatarUrl: s.authorAvatarUrl,
+                createdAt: s.createdAt || new Date().toISOString(),
+                read: false,
+                authorId: s.authorId,
+              });
+            }
+
+            // New likes / emoji reactions on YOUR Moment
+            if (isOwnStory) {
+              const prevReactions = prevStoryReactionsRef.current.get(s.id) || {};
+              const nextReactions = s.reactions || {};
+              for (const [emoji, users] of Object.entries(nextReactions)) {
+                if (!Array.isArray(users)) continue;
+                const prevSet = new Set(
+                  (Array.isArray(prevReactions[emoji]) ? prevReactions[emoji] : []).map((u) =>
+                    String(u).toLowerCase()
+                  )
+                );
+                for (const rawReactor of users) {
+                  const reactorLower = String(rawReactor).toLowerCase();
+                  if (!reactorLower || reactorLower === selfNameLower || prevSet.has(reactorLower)) {
+                    continue;
+                  }
+                  const profile = registeredUsersRef.current.find(
+                    (u) => u.username.toLowerCase() === reactorLower
+                  );
+                  const displayName = profile?.username || String(rawReactor);
+                  const isLike = emoji === '❤️';
+                  emitNotification({
+                    id: `moment-react-${s.id}-${emoji}-${reactorLower}`,
+                    kind: isLike ? 'moment_like' : 'moment_reaction',
+                    title: displayName,
+                    body: isLike ? 'Liked your Moment' : `Reacted ${emoji} to your Moment`,
+                    avatarColor: profile?.avatarColor || (isLike ? '#FF375F' : '#BF5AF2'),
+                    avatarUrl: profile?.avatarUrl,
+                    createdAt: new Date().toISOString(),
+                    read: false,
+                    authorId: s.authorId,
+                    metaEmoji: isLike ? undefined : emoji,
+                  });
+                }
+              }
+            }
+          }
+        }
+        prevStoryIdsRef.current = new Set(liveStories.map((s) => s.id));
+        const nextMap = new Map<string, Record<string, string[]>>();
+        for (const s of liveStories) {
+          nextMap.set(s.id, s.reactions || {});
+        }
+        prevStoryReactionsRef.current = nextMap;
+      }
+
+      setStories(liveStories);
+    });
     return () => {
       unsubStories();
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, emitNotification]);
 
   // Login handler
   const handleLoginSuccess = (user: UserProfile) => {
@@ -450,6 +794,9 @@ export default function App() {
     setIncomingFriendRequests([]);
     setSentFriendRequests([]);
     setSelectedProfileUser(null);
+    setNotifications([]);
+    setActiveToast(null);
+    setNotifCenterOpen(false);
     clearUserSession(prevUsername, prevId);
   };
 
@@ -466,6 +813,7 @@ export default function App() {
   // Send message in Direct Chat (Real Firestore only)
   const handleSendDirectMessage = async (chatId: string, text: string, attachment?: ChatAttachment) => {
     if (!currentUser) return;
+    lastSelfSentAtRef.current.set(chatId, Date.now());
 
     const tempId = `msg-dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newMsg: ChatMessage = {
@@ -712,7 +1060,104 @@ export default function App() {
     setCurrentTab('chats');
   };
 
-  const unreadCountTotal = directConversations.reduce((sum, c) => sum + c.unreadCount, 0);
+  const handleOpenNotification = useCallback(
+    (notif: AppNotification) => {
+      handleMarkNotificationRead(notif.id);
+      setActiveToast((curr) => (curr?.id === notif.id ? null : curr));
+      setNotifCenterOpen(false);
+      if (notif.kind === 'message' && notif.chatId) {
+        setCurrentTab('chats');
+        setActiveChatId(notif.chatId);
+      } else if (notif.kind === 'friend_request') {
+        setCurrentTab('chats');
+        setActiveChatId(null);
+        setOpenInboxNonce((n) => n + 1);
+      } else if (
+        notif.kind === 'moment_like' ||
+        notif.kind === 'moment_reaction' ||
+        notif.kind === 'moment_new'
+      ) {
+        setCurrentTab('stories');
+      }
+    },
+    [handleMarkNotificationRead]
+  );
+
+  useEffect(() => {
+    handleOpenNotificationRef.current = handleOpenNotification;
+  }, [handleOpenNotification]);
+
+  const handleSendTestNotification = useCallback(() => {
+    if (!currentUser) return;
+    emitNotification(
+      {
+        id: `test-${Date.now()}`,
+        kind: 'message',
+        title: 'Kai Chat',
+        body: 'Notifications are working! You will get alerts for messages, requests & Moments.',
+        avatarColor: '#0A84FF',
+        createdAt: new Date().toISOString(),
+        read: false,
+      },
+      { forceBanner: true }
+    );
+  }, [currentUser, emitNotification]);
+
+  const unreadByChat = React.useMemo(() => {
+    const map = new Map<string, number>();
+    for (const n of notifications) {
+      if (!n.read && n.kind === 'message' && n.chatId) {
+        map.set(n.chatId, (map.get(n.chatId) || 0) + 1);
+      }
+    }
+    return map;
+  }, [notifications]);
+
+  const conversationsWithUnread = React.useMemo(
+    () =>
+      directConversations.map((c) => {
+        const extra = unreadByChat.get(c.id) || 0;
+        return extra > 0 ? { ...c, unreadCount: Math.max(c.unreadCount, extra) } : c;
+      }),
+    [directConversations, unreadByChat]
+  );
+
+  // Auto-mark message notifications read when user views that chat
+  useEffect(() => {
+    if (!currentUser?.id || currentTab !== 'chats' || !activeChatId) return;
+    if (document.visibilityState !== 'visible') return;
+    setNotifications((prev) => {
+      const hasUnreadForChat = prev.some(
+        (n) => !n.read && n.kind === 'message' && n.chatId === activeChatId
+      );
+      if (!hasUnreadForChat) return prev;
+      const next = prev.map((n) =>
+        !n.read && n.kind === 'message' && n.chatId === activeChatId
+          ? { ...n, read: true }
+          : n
+      );
+      saveNotifications(currentUser.id, next);
+      return next;
+    });
+  }, [currentUser?.id, currentTab, activeChatId]);
+
+  const unreadCountTotal = conversationsWithUnread.reduce((sum, c) => sum + c.unreadCount, 0);
+  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
+
+  // Mirror unread count onto browser tab title and installed app icon badge
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.title =
+      unreadNotificationsCount > 0 ? `(${unreadNotificationsCount}) Kai Chat` : 'Kai Chat';
+    updateAppBadge(unreadNotificationsCount);
+  }, [unreadNotificationsCount]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof document !== 'undefined') document.title = 'Kai Chat';
+      updateAppBadge(0);
+    };
+  }, []);
   const unseenStoriesCount = groupStoriesByAuthor(stories, currentUser?.username || '').filter(
     (g) => g.authorName.toLowerCase() !== (currentUser?.username || '').toLowerCase() && g.hasUnseen
   ).length;
@@ -774,6 +1219,8 @@ export default function App() {
                 currentUser={currentUser}
                 unreadCountTotal={unreadCountTotal + incomingFriendRequests.length}
                 unseenStoriesCount={unseenStoriesCount}
+                unreadNotificationsCount={unreadNotificationsCount}
+                onOpenNotifications={() => setNotifCenterOpen(true)}
                 onLogout={handleLogout}
               />
             </div>
@@ -782,7 +1229,7 @@ export default function App() {
             {currentTab === 'chats' && (
               <div className="flex h-full shrink-0">
                 <DesktopMiddleList
-                  conversations={directConversations}
+                  conversations={conversationsWithUnread}
                   registeredUsers={registeredUsers}
                   currentUser={currentUser}
                   activeChatId={activeChatId}
@@ -797,6 +1244,9 @@ export default function App() {
                   sentRequests={sentFriendRequests}
                   onAddFriend={handleAddFriendOptimistic}
                   onInspectUser={handleOpenProfileCard}
+                  unreadNotificationsCount={unreadNotificationsCount}
+                  onOpenNotifications={() => setNotifCenterOpen(true)}
+                  openInboxNonce={openInboxNonce}
                 />
               </div>
             )}
@@ -851,6 +1301,8 @@ export default function App() {
                       currentUser={currentUser}
                       registeredUsers={registeredUsers}
                       onReplyToStory={handleReplyToStory}
+                      unreadNotificationsCount={unreadNotificationsCount}
+                      onOpenNotifications={() => setNotifCenterOpen(true)}
                     />
                   )}
 
@@ -869,6 +1321,10 @@ export default function App() {
                       onOpenProfile={() => handleSelectTab('me')}
                       onLogout={handleLogout}
                       onPreferencesChange={setAppPrefs}
+                      onSendTestNotification={handleSendTestNotification}
+                      onBrowserPermissionChange={setBrowserPermission}
+                      unreadNotificationsCount={unreadNotificationsCount}
+                      onOpenNotifications={() => setNotifCenterOpen(true)}
                     />
                   )}
                 </motion.div>
@@ -926,7 +1382,7 @@ export default function App() {
                     />
                   ) : (
                     <ChatsTab
-                      conversations={directConversations}
+                      conversations={conversationsWithUnread}
                       registeredUsers={registeredUsers}
                       currentUser={currentUser}
                       activeChatId={activeChatId}
@@ -941,6 +1397,9 @@ export default function App() {
                       sentRequests={sentFriendRequests}
                       onAddFriend={handleAddFriendOptimistic}
                       onInspectUser={handleOpenProfileCard}
+                      unreadNotificationsCount={unreadNotificationsCount}
+                      onOpenNotifications={() => setNotifCenterOpen(true)}
+                      openInboxNonce={openInboxNonce}
                     />
                   )
                 )}
@@ -951,6 +1410,8 @@ export default function App() {
                     currentUser={currentUser}
                     registeredUsers={registeredUsers}
                     onReplyToStory={handleReplyToStory}
+                    unreadNotificationsCount={unreadNotificationsCount}
+                    onOpenNotifications={() => setNotifCenterOpen(true)}
                   />
                 )}
 
@@ -969,6 +1430,10 @@ export default function App() {
                     onOpenProfile={() => handleSelectTab('me')}
                     onLogout={handleLogout}
                     onPreferencesChange={setAppPrefs}
+                    onSendTestNotification={handleSendTestNotification}
+                    onBrowserPermissionChange={setBrowserPermission}
+                    unreadNotificationsCount={unreadNotificationsCount}
+                    onOpenNotifications={() => setNotifCenterOpen(true)}
                   />
                 )}
               </motion.div>
@@ -1007,6 +1472,27 @@ export default function App() {
             />
           )}
         </AnimatePresence>
+
+        {/* Floating Notification Banner Toast */}
+        <NotificationToast
+          notification={activeToast}
+          onDismiss={() => setActiveToast(null)}
+          onOpen={handleOpenNotification}
+        />
+
+        {/* Notification Center Drawer/Sheet */}
+        <NotificationsSheet
+          open={notifCenterOpen}
+          notifications={notifications}
+          browserPermission={browserPermission}
+          browserAlertsEnabled={appPrefs.browserNotifications}
+          onClose={() => setNotifCenterOpen(false)}
+          onOpenNotification={handleOpenNotification}
+          onMarkAllRead={handleMarkAllNotificationsRead}
+          onClearAll={handleClearNotifications}
+          onRemoveOne={handleRemoveNotification}
+          onEnableBrowserAlerts={handleEnableBrowserAlerts}
+        />
 
         {/* Double-back exit hint (phone Back button guard on home screen) */}
         <AnimatePresence>

@@ -13,6 +13,11 @@ import {
   Check,
   X,
   LogOut,
+  Bell,
+  BellRing,
+  MessageSquare,
+  UserPlus,
+  Sparkles,
 } from 'lucide-react';
 import { CHAT_WALLPAPERS, UserProfile } from '../types';
 import { sound } from '../utils/sound';
@@ -22,6 +27,11 @@ import {
   saveAppPreferences,
   resetLocalChatCaches,
 } from '../utils/preferences';
+import {
+  BrowserPermissionState,
+  getBrowserNotificationPermission,
+  requestBrowserNotificationPermission,
+} from '../utils/notifications';
 import { CreatorBadge } from './CreatorBadge';
 
 interface SettingsTabProps {
@@ -29,6 +39,10 @@ interface SettingsTabProps {
   onOpenProfile: () => void;
   onLogout: () => void;
   onPreferencesChange?: (prefs: AppPreferences) => void;
+  onSendTestNotification?: () => void;
+  onBrowserPermissionChange?: (perm: BrowserPermissionState) => void;
+  unreadNotificationsCount?: number;
+  onOpenNotifications?: () => void;
 }
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
@@ -36,9 +50,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onOpenProfile,
   onLogout,
   onPreferencesChange,
+  onSendTestNotification,
+  onBrowserPermissionChange,
+  unreadNotificationsCount = 0,
+  onOpenNotifications,
 }) => {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(sound.isEnabled());
   const [prefs, setPrefs] = useState<AppPreferences>(() => loadAppPreferences());
+  const [browserPerm, setBrowserPerm] = useState<BrowserPermissionState>(() =>
+    getBrowserNotificationPermission()
+  );
   const [confirmReset, setConfirmReset] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -71,6 +92,23 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     showNotice(next ? 'Sound effects turned on.' : 'Sound effects muted.');
   };
 
+  const handleToggleBrowserAlerts = async () => {
+    if (prefs.browserNotifications) {
+      updatePref({ browserNotifications: false }, 'Browser alerts turned off.');
+      return;
+    }
+    const perm = await requestBrowserNotificationPermission();
+    setBrowserPerm(perm);
+    onBrowserPermissionChange?.(perm);
+    if (perm === 'granted') {
+      updatePref({ browserNotifications: true }, 'Browser alerts enabled.');
+    } else if (perm === 'denied') {
+      showNotice('Notifications are blocked in your browser settings.');
+    } else {
+      showNotice('Browser notifications are not supported here.');
+    }
+  };
+
   const handleResetCache = () => {
     resetLocalChatCaches();
     const defaults = loadAppPreferences();
@@ -100,15 +138,33 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenProfile}
-          className="px-3 py-1.5 text-xs font-medium glass-btn-secondary flex items-center gap-1.5 cursor-pointer shrink-0"
-        >
-          <User className="w-3.5 h-3.5 text-[#64D2FF]" />
-          <span className="hidden sm:inline">{currentUser.username}</span>
-          <span className="sm:hidden">Profile</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenNotifications && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.9 }}
+              onClick={onOpenNotifications}
+              aria-label="Open notifications"
+              className="lg:hidden relative w-9 h-9 rounded-full bg-white/8 hover:bg-white/16 border border-white/14 text-[#F5F5F7]/85 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadNotificationsCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#FF453A] text-white text-[9.5px] font-bold flex items-center justify-center shadow-[0_2px_8px_rgba(255,69,58,0.65)] tabular-nums">
+                  {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                </span>
+              )}
+            </motion.button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            className="px-3 py-1.5 text-xs font-medium glass-btn-secondary flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <User className="w-3.5 h-3.5 text-[#64D2FF]" />
+            <span className="hidden sm:inline">{currentUser.username}</span>
+            <span className="sm:hidden">Profile</span>
+          </button>
+        </div>
       </header>
 
       {/* Toast Feedback */}
@@ -278,7 +334,187 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
         </motion.section>
 
-        {/* Section 2: Default Chat Wallpaper (Option 5) */}
+        {/* Section 2: Notifications */}
+        <motion.section
+          initial={{ opacity: 0, y: 15, filter: 'blur(6px)' }}
+          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+          transition={{ type: 'spring', stiffness: 360, damping: 30, delay: 0.055 }}
+          className="glass-panel divide-y divide-white/10 overflow-hidden"
+        >
+          <div className="px-4 py-3 flex items-center justify-between gap-2">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#F5F5F7]/55">
+              Notifications
+            </span>
+            {onSendTestNotification && (
+              <button
+                type="button"
+                onClick={onSendTestNotification}
+                className="px-2.5 py-1 rounded-full bg-[#0A84FF]/18 hover:bg-[#0A84FF]/28 border border-[#64D2FF]/30 text-[11px] font-semibold text-[#64D2FF] cursor-pointer transition-colors"
+              >
+                Send test alert
+              </button>
+            )}
+          </div>
+
+          {/* Master In-App Alerts */}
+          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-[12px] bg-[#0A84FF]/18 border border-[#64D2FF]/25 flex items-center justify-center shrink-0">
+                <Bell className="w-4 h-4 text-[#64D2FF]" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-[#F5F5F7]">In-App Alerts</p>
+                <p className="text-[11px] text-[#F5F5F7]/60">
+                  Show live glass banners and chime when activity arrives
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.notificationsEnabled}
+              aria-label="Toggle in-app alerts"
+              data-checked={prefs.notificationsEnabled ? 'true' : 'false'}
+              onClick={() =>
+                updatePref(
+                  { notificationsEnabled: !prefs.notificationsEnabled },
+                  !prefs.notificationsEnabled ? 'In-app alerts turned on.' : 'In-app alerts paused.'
+                )
+              }
+              className="ios-toggle shrink-0"
+            >
+              <span className="ios-toggle-thumb" />
+            </button>
+          </div>
+
+          {/* Browser / OS Push Alerts */}
+          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-[12px] bg-[#30D158]/16 border border-[#30D158]/25 flex items-center justify-center shrink-0">
+                <BellRing className="w-4 h-4 text-[#30D158]" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-[#F5F5F7]">Browser Notifications</p>
+                <p className="text-[11px] text-[#F5F5F7]/60">
+                  {browserPerm === 'unsupported'
+                    ? 'Not available in this browser'
+                    : browserPerm === 'denied'
+                    ? 'Blocked in browser site settings'
+                    : prefs.browserNotifications && browserPerm === 'granted'
+                    ? 'Alerts shown even when tab is in background'
+                    : 'Allow alerts when Kai Chat is in another tab'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              disabled={browserPerm === 'unsupported'}
+              aria-checked={prefs.browserNotifications && browserPerm === 'granted'}
+              aria-label="Toggle browser notifications"
+              data-checked={prefs.browserNotifications && browserPerm === 'granted' ? 'true' : 'false'}
+              onClick={handleToggleBrowserAlerts}
+              className="ios-toggle shrink-0 disabled:opacity-40"
+            >
+              <span className="ios-toggle-thumb" />
+            </button>
+          </div>
+
+          {/* Message Alerts */}
+          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-[12px] bg-[#0A84FF]/14 border border-[#0A84FF]/25 flex items-center justify-center shrink-0">
+                <MessageSquare className="w-4 h-4 text-[#64D2FF]" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-[#F5F5F7]">Messages</p>
+                <p className="text-[11px] text-[#F5F5F7]/60">
+                  Direct chats and group messages (respects muted chats)
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.notifyMessages}
+              aria-label="Toggle message notifications"
+              data-checked={prefs.notifyMessages ? 'true' : 'false'}
+              onClick={() =>
+                updatePref(
+                  { notifyMessages: !prefs.notifyMessages },
+                  !prefs.notifyMessages ? 'Message alerts on.' : 'Message alerts off.'
+                )
+              }
+              className="ios-toggle shrink-0"
+            >
+              <span className="ios-toggle-thumb" />
+            </button>
+          </div>
+
+          {/* Friend Request Alerts */}
+          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-[12px] bg-[#30D158]/14 border border-[#30D158]/25 flex items-center justify-center shrink-0">
+                <UserPlus className="w-4 h-4 text-[#30D158]" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-[#F5F5F7]">Friend Requests</p>
+                <p className="text-[11px] text-[#F5F5F7]/60">
+                  Notify when someone sends you a request
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.notifyFriendRequests}
+              aria-label="Toggle friend request notifications"
+              data-checked={prefs.notifyFriendRequests ? 'true' : 'false'}
+              onClick={() =>
+                updatePref(
+                  { notifyFriendRequests: !prefs.notifyFriendRequests },
+                  !prefs.notifyFriendRequests ? 'Friend request alerts on.' : 'Friend request alerts off.'
+                )
+              }
+              className="ios-toggle shrink-0"
+            >
+              <span className="ios-toggle-thumb" />
+            </button>
+          </div>
+
+          {/* Moments Activity Alerts */}
+          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-[12px] bg-[#FF375F]/16 border border-[#FF375F]/25 flex items-center justify-center shrink-0">
+                <Sparkles className="w-4 h-4 text-[#FF6B8A]" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-[#F5F5F7]">Moments Activity</p>
+                <p className="text-[11px] text-[#F5F5F7]/60">
+                  Likes, reactions, and new Moments from friends
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.notifyMoments}
+              aria-label="Toggle Moments notifications"
+              data-checked={prefs.notifyMoments ? 'true' : 'false'}
+              onClick={() =>
+                updatePref(
+                  { notifyMoments: !prefs.notifyMoments },
+                  !prefs.notifyMoments ? 'Moments alerts on.' : 'Moments alerts off.'
+                )
+              }
+              className="ios-toggle shrink-0"
+            >
+              <span className="ios-toggle-thumb" />
+            </button>
+          </div>
+        </motion.section>
+
+        {/* Section 3: Default Chat Wallpaper (Option 5) */}
         <motion.section
           initial={{ opacity: 0, y: 16, filter: 'blur(6px)' }}
           animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}

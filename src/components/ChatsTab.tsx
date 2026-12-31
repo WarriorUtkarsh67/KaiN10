@@ -10,6 +10,7 @@ import {
   Inbox,
   Pin,
   VolumeX,
+  Bell,
 } from 'lucide-react';
 import {
   DirectConversation,
@@ -43,6 +44,9 @@ interface ChatsTabProps {
   sentRequests?: string[];
   onAddFriend?: (targetUsername: string) => void;
   onInspectUser?: (user: UserProfile) => void;
+  unreadNotificationsCount?: number;
+  onOpenNotifications?: () => void;
+  openInboxNonce?: number;
 }
 
 export const ChatsTab: React.FC<ChatsTabProps> = ({
@@ -59,6 +63,9 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
   sentRequests = [],
   onAddFriend,
   onInspectUser,
+  unreadNotificationsCount = 0,
+  onOpenNotifications,
+  openInboxNonce,
 }) => {
   const [activeSubView, setActiveSubView] = useState<'chats' | 'find' | 'requests'>('chats');
   const [chatFilter, setChatFilter] = useState<'all' | 'direct' | 'groups'>('all');
@@ -77,6 +84,12 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
 
   useBackHandler(activeSubView !== 'chats', () => setActiveSubView('chats'));
   useBackHandler(createGroupOpen, () => setCreateGroupOpen(false));
+
+  useEffect(() => {
+    if (openInboxNonce && openInboxNonce > 0) {
+      setActiveSubView('requests');
+    }
+  }, [openInboxNonce]);
 
   useEffect(() => {
     return () => {
@@ -150,8 +163,8 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
   return (
     <div className="flex flex-col h-full w-full text-[#F5F5F7] relative overflow-hidden">
       {/* Header */}
-      <header className="h-16 px-3.5 shrink-0 border-b border-white/12 flex items-center justify-center select-none">
-        <div className="w-full grid grid-cols-3 gap-1 p-1 rounded-full bg-black/25 border border-white/14">
+      <header className="h-16 px-3.5 shrink-0 border-b border-white/12 flex items-center gap-2 select-none">
+        <div className="flex-1 min-w-0 grid grid-cols-3 gap-1 p-1 rounded-full bg-black/25 border border-white/14">
           <button
             type="button"
             onClick={() => setActiveSubView('chats')}
@@ -209,6 +222,23 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
             )}
           </button>
         </div>
+
+        {onOpenNotifications && (
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.9 }}
+            onClick={onOpenNotifications}
+            aria-label="Open notifications"
+            className="lg:hidden relative w-9 h-9 rounded-full bg-white/8 hover:bg-white/16 border border-white/14 text-[#F5F5F7]/85 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+          >
+            <Bell className="w-4 h-4" />
+            {unreadNotificationsCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#FF453A] text-white text-[9.5px] font-bold flex items-center justify-center shadow-[0_2px_8px_rgba(255,69,58,0.65)] tabular-nums">
+                {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+              </span>
+            )}
+          </motion.button>
+        )}
       </header>
 
       {/* Action Notice */}

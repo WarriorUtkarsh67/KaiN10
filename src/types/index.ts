@@ -114,6 +114,8 @@ export interface DirectConversation {
   lastMessageText: string;
   lastMessageTime: string;
   lastMessageSortMs?: number;
+  lastMessageSenderId?: string;
+  lastMessageSenderName?: string;
   unreadCount: number;
   // Group chat & WhatsApp extensions
   isGroup?: boolean;
@@ -169,6 +171,28 @@ export interface StoryItem {
   expiresAt: string;
   viewers?: Record<string, string>; // lowercase username -> ISO timestamp
   reactions?: Record<string, string[]>;
+}
+
+export type NotificationKind =
+  | 'message'
+  | 'friend_request'
+  | 'moment_like'
+  | 'moment_reaction'
+  | 'moment_new';
+
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  avatarColor?: string;
+  avatarUrl?: string;
+  createdAt: string;
+  read: boolean;
+  chatId?: string;
+  authorId?: string;
+  requestId?: string;
+  metaEmoji?: string;
 }
 
 export type PostMediaType = 'image' | 'video' | 'text';

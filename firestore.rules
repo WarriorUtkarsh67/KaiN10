@@ -141,6 +141,7 @@ service cloud.firestore {
           'id', 'participantIds', 'participantNames',
           'participantColors', 'participantAvatarUrls',
           'createdAt', 'lastMessageText', 'lastMessageTime',
+          'lastMessageSenderId', 'lastMessageSenderName',
           'isGroup', 'groupName', 'groupColor', 'groupAdminId',
           'typingBy', 'pinnedMessageId', 'pinnedMessageText',
           'pinnedMessageSender', 'disappearingHours'
@@ -153,6 +154,8 @@ service cloud.firestore {
         && isValidOptionalString(data, 'createdAt', 64)
         && isValidOptionalString(data, 'lastMessageText', 500)
         && isValidOptionalString(data, 'lastMessageTime', 64)
+        && isValidOptionalString(data, 'lastMessageSenderId', 128)
+        && isValidOptionalString(data, 'lastMessageSenderName', 64)
         && isValidOptionalBool(data, 'isGroup')
         && isValidOptionalString(data, 'groupName', 64)
         && isValidOptionalString(data, 'groupColor', 32)
@@ -296,6 +299,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'participantIds', 'participantNames', 'participantColors',
           'participantAvatarUrls', 'lastMessageText', 'lastMessageTime',
+          'lastMessageSenderId', 'lastMessageSenderName',
           'groupName', 'groupColor', 'typingBy',
           'pinnedMessageId', 'pinnedMessageText', 'pinnedMessageSender',
           'disappearingHours'

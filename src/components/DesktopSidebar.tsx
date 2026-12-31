@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { MessageSquare, User, LogOut, Sparkles, Settings } from 'lucide-react';
+import { MessageSquare, User, LogOut, Sparkles, Settings, Bell } from 'lucide-react';
 import { AppTab, UserProfile, isCreator } from '../types';
 import { KaiChatLogo } from './KaiChatLogo';
 import { CreatorBadge } from './CreatorBadge';
@@ -12,6 +12,8 @@ interface DesktopSidebarProps {
   currentUser: UserProfile;
   unreadCountTotal: number;
   unseenStoriesCount?: number;
+  unreadNotificationsCount?: number;
+  onOpenNotifications?: () => void;
   onLogout: () => void;
 }
 
@@ -21,6 +23,8 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   currentUser,
   unreadCountTotal,
   unseenStoriesCount = 0,
+  unreadNotificationsCount = 0,
+  onOpenNotifications,
   onLogout,
 }) => {
   const glassEvents = useLiquidGlassSurface();
@@ -77,14 +81,39 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
     >
       {/* Top: Branding + Nav */}
       <div className="relative z-10 p-5 space-y-6">
-        <div className="flex items-center gap-3">
-          <KaiChatLogo size="sm" withGlow={true} />
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[17px] font-bold tracking-[-0.02em] text-[#F5F5F7]">Kai Chat</span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <KaiChatLogo size="sm" withGlow={true} />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[17px] font-bold tracking-[-0.02em] text-[#F5F5F7] truncate">Kai Chat</span>
+              </div>
+              <p className="text-[11px] text-[#F5F5F7]/65 font-normal truncate">Direct Messaging</p>
             </div>
-            <p className="text-[11px] text-[#F5F5F7]/65 font-normal">Direct Messaging</p>
           </div>
+
+          {onOpenNotifications && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.9 }}
+              onClick={onOpenNotifications}
+              aria-label="Open notifications"
+              title="Notifications"
+              className="relative w-9 h-9 rounded-full bg-white/8 hover:bg-white/16 border border-white/14 text-[#F5F5F7]/85 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadNotificationsCount > 0 && (
+                <motion.span
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 520, damping: 24 }}
+                  className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#FF453A] text-white text-[9.5px] font-bold flex items-center justify-center shadow-[0_2px_8px_rgba(255,69,58,0.65)] tabular-nums"
+                >
+                  {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                </motion.span>
+              )}
+            </motion.button>
+          )}
         </div>
 
         <nav className="space-y-1.5">

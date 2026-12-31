@@ -38,6 +38,8 @@
         "createdAt": { "type": "string", "maxLength": 64 },
         "lastMessageText": { "type": "string", "maxLength": 500 },
         "lastMessageTime": { "type": "string", "maxLength": 64 },
+        "lastMessageSenderId": { "type": "string", "maxLength": 128 },
+        "lastMessageSenderName": { "type": "string", "maxLength": 64 },
         "isGroup": { "type": "boolean" },
         "groupName": { "type": "string", "maxLength": 64 },
         "groupColor": { "type": "string", "maxLength": 32 },
