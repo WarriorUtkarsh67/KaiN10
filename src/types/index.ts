@@ -142,6 +142,17 @@ export interface FriendRequest {
 
 export type StoryMediaType = 'image' | 'video' | 'text';
 
+export interface StoryMusic {
+  title: string;
+  artist: string;
+  artworkUrl?: string;
+  previewUrl?: string;
+  audioFileId?: string;
+  startTime?: number;
+  duration?: number;
+  source: 'itunes' | 'upload';
+}
+
 export interface StoryItem {
   id: string;
   authorId: string;
@@ -153,6 +164,7 @@ export interface StoryItem {
   mimeType?: string;
   caption?: string;
   textBg?: string;
+  music?: StoryMusic;
   createdAt: string;
   expiresAt: string;
   viewers?: Record<string, string>; // lowercase username -> ISO timestamp

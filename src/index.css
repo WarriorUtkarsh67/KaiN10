@@ -621,4 +621,44 @@
   .bubble-other::after {
     display: none !important;
   }
+  .music-disc-spin,
+  .eq-bar-1,
+  .eq-bar-2,
+  .eq-bar-3 {
+    animation: none !important;
+  }
+}
+
+/* ==================== MOMENT MUSIC VISUALIZER ==================== */
+@keyframes musicDiscSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.music-disc-spin {
+  animation: musicDiscSpin 5.5s linear infinite;
+}
+
+.music-disc-paused {
+  animation-play-state: paused;
+}
+
+@keyframes eqPulse {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+
+.eq-bar-1 {
+  transform-origin: bottom;
+  animation: eqPulse 0.8s ease-in-out infinite;
+}
+
+.eq-bar-2 {
+  transform-origin: bottom;
+  animation: eqPulse 0.65s ease-in-out 0.18s infinite;
+}
+
+.eq-bar-3 {
+  transform-origin: bottom;
+  animation: eqPulse 0.9s ease-in-out 0.34s infinite;
 }

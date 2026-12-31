@@ -164,11 +164,30 @@ service cloud.firestore {
         && isValidOptionalNumber(data, 'disappearingHours', 0, 168);
     }
 
+    function isValidStoryMusic(data) {
+      return !('music' in data)
+        || data.music == null
+        || (data.music is map
+          && data.music.keys().hasAll(['title', 'artist', 'source'])
+          && data.music.keys().hasOnly([
+            'title', 'artist', 'artworkUrl', 'previewUrl',
+            'audioFileId', 'startTime', 'duration', 'source'
+          ])
+          && data.music.title is string && data.music.title.size() >= 1 && data.music.title.size() <= 120
+          && data.music.artist is string && data.music.artist.size() >= 1 && data.music.artist.size() <= 120
+          && data.music.source in ['itunes', 'upload']
+          && isValidOptionalString(data.music, 'artworkUrl', 500)
+          && isValidOptionalString(data.music, 'previewUrl', 500)
+          && isValidOptionalString(data.music, 'audioFileId', 128)
+          && isValidOptionalNumber(data.music, 'startTime', 0, 3600)
+          && isValidOptionalNumber(data.music, 'duration', 1, 60));
+    }
+
     function isValidStoryPayload(data) {
       return data.keys().hasAll(['authorId', 'authorName', 'type', 'createdAt', 'expiresAt'])
         && data.keys().hasOnly([
           'authorId', 'authorName', 'authorAvatarColor', 'authorAvatarUrl',
-          'type', 'fileId', 'mimeType', 'caption', 'textBg',
+          'type', 'fileId', 'mimeType', 'caption', 'textBg', 'music',
           'createdAt', 'expiresAt', 'viewers', 'reactions'
         ])
         && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
@@ -182,6 +201,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'mimeType', 128)
         && isValidOptionalString(data, 'caption', 500)
         && isValidOptionalString(data, 'textBg', 200)
+        && isValidStoryMusic(data)
         && isValidOptionalMap(data, 'viewers', 200)
         && isValidOptionalMap(data, 'reactions', 20);
     }

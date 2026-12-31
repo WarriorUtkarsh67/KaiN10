@@ -39,6 +39,7 @@ import {
   DirectConversation,
   FriendRequest,
   StoryItem,
+  StoryMusic,
   FeedPost,
   PostComment,
 } from './types';
@@ -1990,6 +1991,13 @@ export function subscribeToActiveStories(
   }
 }
 
+function sanitizeHttpsUrl(url?: string): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed.startsWith('https://')) return undefined;
+  return trimmed.slice(0, 500);
+}
+
 export async function publishStory(
   user: UserProfile,
   payload: {
@@ -1998,10 +2006,30 @@ export async function publishStory(
     mimeType?: string;
     caption?: string;
     textBg?: string;
+    music?: StoryMusic;
   }
 ): Promise<string> {
   const now = new Date();
   const expires = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const safeMusic: StoryMusic | undefined = payload.music
+    ? {
+        title: (payload.music.title || 'Untitled').trim().slice(0, 120) || 'Untitled',
+        artist: (payload.music.artist || 'Unknown artist').trim().slice(0, 120) || 'Unknown artist',
+        artworkUrl: sanitizeHttpsUrl(payload.music.artworkUrl),
+        previewUrl: sanitizeHttpsUrl(payload.music.previewUrl),
+        audioFileId: payload.music.audioFileId ? payload.music.audioFileId.slice(0, 128) : undefined,
+        startTime:
+          typeof payload.music.startTime === 'number' && Number.isFinite(payload.music.startTime)
+            ? Math.max(0, Math.min(3600, Math.round(payload.music.startTime)))
+            : undefined,
+        duration:
+          typeof payload.music.duration === 'number' && Number.isFinite(payload.music.duration)
+            ? Math.max(1, Math.min(60, Math.round(payload.music.duration)))
+            : undefined,
+        source: payload.music.source === 'upload' ? 'upload' : 'itunes',
+      }
+    : undefined;
+
   const docRef = await addDoc(
     collection(db, 'stories'),
     cleanForFirestore({
@@ -2014,6 +2042,7 @@ export async function publishStory(
       mimeType: payload.mimeType,
       caption: payload.caption ? payload.caption.trim().slice(0, 500) : undefined,
       textBg: payload.textBg,
+      music: safeMusic,
       createdAt: now.toISOString(),
       expiresAt: expires.toISOString(),
       viewers: {},

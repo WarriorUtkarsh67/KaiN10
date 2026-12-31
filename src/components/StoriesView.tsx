@@ -16,12 +16,16 @@ import {
   Heart,
   Pause,
   Play,
+  Music2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   StoryItem,
   UserProfile,
   STORY_GRADIENTS,
   formatRelativeTime,
+  formatAudioDuration,
   isCreator,
 } from '../types';
 import {
@@ -39,6 +43,7 @@ import {
 } from '../firebase';
 import { sound } from '../utils/sound';
 import { useBackHandler } from '../utils/backHistory';
+import { MusicPickerModal, SelectedMomentMusic } from './MusicPickerModal';
 
 export interface StoryGroup {
   authorId: string;
@@ -118,11 +123,29 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [musicPickerOpen, setMusicPickerOpen] = useState(false);
+  const [selectedMusic, setSelectedMusic] = useState<SelectedMomentMusic | null>(null);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
+  const selectedMusicUrlRef = useRef<string | null>(null);
 
   useBackHandler(open, () => {
     if (!uploading) onClose();
   }, 'new-moment');
+
+  useEffect(() => {
+    selectedMusicUrlRef.current = selectedMusic?.localPreviewUrl || null;
+  }, [selectedMusic?.localPreviewUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (selectedMusicUrlRef.current) {
+        URL.revokeObjectURL(selectedMusicUrlRef.current);
+      }
+      audioPreviewRef.current?.pause();
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -130,10 +153,46 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
     };
   }, [previewUrl]);
 
+  const stopMusicPreview = () => {
+    if (audioPreviewRef.current) {
+      audioPreviewRef.current.pause();
+      audioPreviewRef.current.currentTime = 0;
+    }
+    setPreviewPlaying(false);
+  };
+
+  const clearSelectedMusic = () => {
+    stopMusicPreview();
+    if (selectedMusic?.localPreviewUrl) {
+      URL.revokeObjectURL(selectedMusic.localPreviewUrl);
+    }
+    setSelectedMusic(null);
+  };
+
+  const toggleAttachedPreview = () => {
+    const audio = audioPreviewRef.current;
+    const src = selectedMusic?.localPreviewUrl || selectedMusic?.music.previewUrl;
+    if (!audio || !src) return;
+    if (previewPlaying) {
+      audio.pause();
+      setPreviewPlaying(false);
+      return;
+    }
+    audio.src = src;
+    audio.volume = 0.85;
+    audio.currentTime = Math.max(0, selectedMusic?.music.startTime || 0);
+    audio
+      .play()
+      .then(() => setPreviewPlaying(true))
+      .catch(() => setPreviewPlaying(false));
+  };
+
   useEffect(() => {
     if (!open) {
       setError(null);
       setProgress(0);
+      setMusicPickerOpen(false);
+      stopMusicPreview();
     }
   }, [open]);
 
@@ -181,26 +240,45 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
     setUploading(true);
     setError(null);
     setProgress(0);
+    stopMusicPreview();
     try {
+      let attachedMusic = selectedMusic?.music;
+      if (selectedMusic?.music.source === 'upload' && selectedMusic.localFile) {
+        const uploadedAudio = await uploadChatMedia(selectedMusic.localFile, (pct) =>
+          setProgress(Math.round(mode === 'media' ? pct * 0.35 : pct * 0.9))
+        );
+        attachedMusic = {
+          ...selectedMusic.music,
+          audioFileId: uploadedAudio.$id,
+        };
+      }
+
       if (mode === 'media' && file) {
         const mediaType = detectMediaType(file) === 'video' ? 'video' : 'image';
-        const uploaded = await uploadChatMedia(file, (pct) => setProgress(pct));
+        const basePct = selectedMusic?.localFile ? 35 : 0;
+        const spanPct = selectedMusic?.localFile ? 65 : 100;
+        const uploaded = await uploadChatMedia(file, (pct) =>
+          setProgress(Math.round(basePct + (pct * spanPct) / 100))
+        );
         await publishStory(currentUser, {
           type: mediaType,
           fileId: uploaded.$id,
           mimeType: file.type,
           caption: caption.trim() || undefined,
+          music: attachedMusic,
         });
       } else {
         await publishStory(currentUser, {
           type: 'text',
           caption: caption.trim(),
           textBg: bg,
+          music: attachedMusic,
         });
       }
       sound.playSend();
       setCaption('');
       clearMedia();
+      clearSelectedMusic();
       onClose();
     } catch (err) {
       setError(logMediaUploadError('moment', err));
@@ -234,6 +312,11 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
               type="file"
               accept="image/*,video/*"
               onChange={handleFilePick}
+              className="hidden"
+            />
+            <audio
+              ref={audioPreviewRef}
+              onEnded={() => setPreviewPlaying(false)}
               className="hidden"
             />
 
@@ -411,6 +494,93 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
                 )}
               </AnimatePresence>
 
+              {/* Attach / Preview Song */}
+              {selectedMusic ? (
+                <div className="p-2.5 rounded-[16px] bg-white/[0.08] border border-white/15 flex items-center gap-2.5">
+                  <div
+                    className={`w-10 h-10 rounded-full overflow-hidden shrink-0 bg-gradient-to-tr from-[#FF375F] via-[#BF5AF2] to-[#0A84FF] flex items-center justify-center border border-white/25 music-disc-spin ${
+                      previewPlaying ? '' : 'music-disc-paused'
+                    }`}
+                  >
+                    {selectedMusic.music.artworkUrl ? (
+                      <img
+                        src={selectedMusic.music.artworkUrl}
+                        alt={selectedMusic.music.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Music2 className="w-4 h-4 text-white" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-white truncate">
+                      {selectedMusic.music.title}
+                    </p>
+                    <p className="text-[11px] text-white/60 truncate">
+                      {selectedMusic.music.artist}
+                      {typeof selectedMusic.music.startTime === 'number' && selectedMusic.music.startTime > 0
+                        ? ` · from ${formatAudioDuration(selectedMusic.music.startTime)}`
+                        : ' · 15s clip'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={toggleAttachedPreview}
+                    aria-label={previewPlaying ? 'Pause song preview' : 'Play song preview'}
+                    className="w-8 h-8 rounded-full bg-white/12 hover:bg-white/22 text-white flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-40"
+                  >
+                    {previewPlaying ? (
+                      <Pause className="w-3.5 h-3.5" />
+                    ) : (
+                      <Play className="w-3.5 h-3.5 ml-0.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => {
+                      stopMusicPreview();
+                      setMusicPickerOpen(true);
+                    }}
+                    className="px-2.5 h-8 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-medium text-white cursor-pointer shrink-0 disabled:opacity-40"
+                  >
+                    Change
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={clearSelectedMusic}
+                    aria-label="Remove song"
+                    className="w-7 h-7 rounded-full hover:bg-[#FF453A]/30 text-white/65 hover:text-white flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-40"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => {
+                    stopMusicPreview();
+                    setMusicPickerOpen(true);
+                  }}
+                  className="w-full px-3 py-2.5 rounded-[16px] bg-white/[0.06] hover:bg-white/[0.11] border border-white/14 flex items-center gap-3 text-left cursor-pointer transition-colors disabled:opacity-40"
+                >
+                  <span className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#FF375F] via-[#BF5AF2] to-[#0A84FF] flex items-center justify-center shrink-0 shadow-[0_4px_14px_rgba(191,90,242,0.35)]">
+                    <Music2 className="w-4 h-4 text-white" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-semibold text-white">Add Music</span>
+                    <span className="block text-[11px] text-white/55 truncate">
+                      Search all songs or upload audio
+                    </span>
+                  </span>
+                  <Plus className="w-4 h-4 text-white/60 shrink-0" />
+                </button>
+              )}
+
               {uploading && (
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px] text-white/65">
@@ -459,7 +629,28 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
     </AnimatePresence>
   );
 
-  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
+  const rendered = (
+    <>
+      {modalContent}
+      <MusicPickerModal
+        open={open && musicPickerOpen}
+        initialSelection={selectedMusic}
+        onClose={() => setMusicPickerOpen(false)}
+        onSelect={(selection) => {
+          stopMusicPreview();
+          if (
+            selectedMusic?.localPreviewUrl &&
+            selectedMusic.localPreviewUrl !== selection.localPreviewUrl
+          ) {
+            URL.revokeObjectURL(selectedMusic.localPreviewUrl);
+          }
+          setSelectedMusic(selection);
+        }}
+      />
+    </>
+  );
+
+  return typeof document !== 'undefined' ? createPortal(rendered, document.body) : rendered;
 };
 
 // -------------------- MOMENT VIEWER MODAL --------------------
@@ -497,13 +688,23 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   const [burstHeart, setBurstHeart] = useState(0);
   const [floatingEmoji, setFloatingEmoji] = useState<{ id: number; emoji: string } | null>(null);
   const [optimisticLikeMap, setOptimisticLikeMap] = useState<Record<string, boolean>>({});
+  const [musicMuted, setMusicMuted] = useState(false);
+  const [musicPlaying, setMusicPlaying] = useState(false);
+  const [musicBlocked, setMusicBlocked] = useState(false);
   const lastTapRef = useRef<number>(0);
+  const musicAudioRef = useRef<HTMLAudioElement | null>(null);
+  const loadedMusicKeyRef = useRef<string>('');
 
   // Clamp index safely if moments are deleted/updated in real time
   const safeIndex = group
     ? Math.min(index, Math.max(0, group.stories.length - 1))
     : 0;
   const story = group?.stories[safeIndex] || null;
+  const musicUrl = story?.music
+    ? story.music.source === 'upload' && story.music.audioFileId
+      ? getChatMediaUrl(story.music.audioFileId)
+      : story.music.previewUrl || ''
+    : '';
 
   useEffect(() => {
     if (!group) return;
@@ -588,7 +789,9 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
 
   useEffect(() => {
     if (!story || !group || shouldPause) return;
-    const duration = 6000;
+    const duration = story.music
+      ? Math.min(Math.max(story.music.duration || 15, 6), 30) * 1000
+      : 6000;
     const step = 50;
     const timer = window.setInterval(() => {
       setProgress((prev) => {
@@ -607,7 +810,86 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
       });
     }, step);
     return () => window.clearInterval(timer);
-  }, [story?.id, safeIndex, group?.stories.length, shouldPause]);
+  }, [story?.id, story?.music?.duration, safeIndex, group?.stories.length, shouldPause]);
+
+  // Sync Moment soundtrack playback with current slide, pause state, and mute preference
+  useEffect(() => {
+    const audio = musicAudioRef.current;
+    if (!audio) return;
+    const musicKey = group && story && musicUrl ? `${story.id}:${musicUrl}` : '';
+    if (!musicKey || !story?.music) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      loadedMusicKeyRef.current = '';
+      setMusicPlaying(false);
+      setMusicBlocked(false);
+      return;
+    }
+
+    const isNewTrack = loadedMusicKeyRef.current !== musicKey;
+    if (isNewTrack) {
+      loadedMusicKeyRef.current = musicKey;
+      audio.src = musicUrl;
+      audio.loop = true;
+      audio.volume = 0.85;
+      const startAt = Math.max(0, story.music.startTime || 0);
+      const seekStart = () => {
+        try {
+          if (startAt > 0 && (!Number.isFinite(audio.duration) || startAt < audio.duration)) {
+            audio.currentTime = startAt;
+          }
+        } catch {
+          // Ignore seek errors before metadata is ready
+        }
+      };
+      audio.addEventListener('loadedmetadata', seekStart, { once: true });
+      seekStart();
+      setMusicBlocked(false);
+    }
+
+    audio.muted = musicMuted;
+    if (musicMuted || shouldPause) {
+      audio.pause();
+      setMusicPlaying(false);
+    } else {
+      audio
+        .play()
+        .then(() => {
+          setMusicPlaying(true);
+          setMusicBlocked(false);
+        })
+        .catch(() => {
+          setMusicPlaying(false);
+          setMusicBlocked(true);
+        });
+    }
+  }, [Boolean(group), story?.id, musicUrl, story?.music?.startTime, musicMuted, shouldPause]);
+
+  useEffect(() => {
+    return () => {
+      musicAudioRef.current?.pause();
+    };
+  }, []);
+
+  const handleToggleMusic = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const audio = musicAudioRef.current;
+    if (!musicUrl || !audio) return;
+    if (musicBlocked || (!musicPlaying && !shouldPause)) {
+      setMusicMuted(false);
+      audio.muted = false;
+      audio
+        .play()
+        .then(() => {
+          setMusicPlaying(true);
+          setMusicBlocked(false);
+        })
+        .catch(() => setMusicBlocked(true));
+      return;
+    }
+    setMusicMuted((m) => !m);
+  };
 
   // Keyboard navigation
   useEffect(() => {
@@ -853,6 +1135,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
             onClick={(e) => e.stopPropagation()}
             className="relative w-full max-w-[430px] h-full min-h-0 max-h-full sm:max-h-[760px] rounded-[24px] sm:rounded-[28px] overflow-hidden border border-white/22 bg-black flex flex-col shadow-[0_28px_90px_rgba(0,0,0,0.82)]"
           >
+            <audio ref={musicAudioRef} preload="auto" className="hidden" />
             {/* Top Bar: Segmented Progress + Header (normal flex flow so nothing overlaps or clips) */}
             <div className="shrink-0 bg-black/85 backdrop-blur-xl border-b border-white/10 px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 space-y-2.5 z-30">
               {/* Segmented Progress Bars */}
@@ -893,6 +1176,20 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {musicUrl && (
+                    <button
+                      type="button"
+                      onClick={handleToggleMusic}
+                      className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center cursor-pointer"
+                      aria-label={musicMuted || musicBlocked ? 'Unmute song' : 'Mute song'}
+                    >
+                      {musicMuted || musicBlocked ? (
+                        <VolumeX className="w-3.5 h-3.5" />
+                      ) : (
+                        <Volume2 className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
                   {story.type !== 'video' && (
                     <button
                       type="button"
@@ -1077,20 +1374,69 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                 )}
               </AnimatePresence>
 
-              {/* Live non-heart reaction pills */}
-              {otherReactionEntries.length > 0 && (
-                <div className="absolute top-3 left-3.5 z-30 flex items-center gap-1.5 flex-wrap pointer-events-none">
-                  {otherReactionEntries.map(([emoji, users]) => (
-                    <span
-                      key={emoji}
-                      className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[11px] text-white font-semibold flex items-center gap-1"
+              {/* Floating Music Pill & live non-heart reaction pills */}
+              {(story.music && musicUrl) || otherReactionEntries.length > 0 ? (
+                <div className="absolute top-3 left-3.5 right-3.5 z-30 flex flex-col items-start gap-2 pointer-events-none">
+                  {story.music && musicUrl && (
+                    <button
+                      type="button"
+                      onClick={handleToggleMusic}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onPointerUp={(e) => e.stopPropagation()}
+                      aria-label={musicMuted || musicBlocked ? 'Play moment song' : 'Mute moment song'}
+                      className="pointer-events-auto max-w-[260px] flex items-center gap-2.5 pl-1.5 pr-3 py-1.5 rounded-full bg-black/55 hover:bg-black/70 backdrop-blur-xl border border-white/18 shadow-[0_8px_24px_rgba(0,0,0,0.45)] cursor-pointer transition-colors"
                     >
-                      <span>{emoji}</span>
-                      <span>{(users as string[]).length}</span>
-                    </span>
-                  ))}
+                      <span
+                        className={`w-7 h-7 rounded-full overflow-hidden shrink-0 bg-gradient-to-tr from-[#FF375F] via-[#BF5AF2] to-[#0A84FF] border border-white/30 flex items-center justify-center music-disc-spin ${
+                          musicPlaying && !musicMuted && !shouldPause ? '' : 'music-disc-paused'
+                        }`}
+                      >
+                        {story.music.artworkUrl ? (
+                          <img
+                            src={story.music.artworkUrl}
+                            alt={story.music.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Music2 className="w-3.5 h-3.5 text-white" />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1 text-left leading-tight">
+                        <span className="block text-[11.5px] font-semibold text-white truncate">
+                          {story.music.title}
+                        </span>
+                        <span className="block text-[10px] text-white/65 truncate">
+                          {musicBlocked ? 'Tap to play' : story.music.artist}
+                        </span>
+                      </span>
+                      {musicPlaying && !musicMuted && !shouldPause ? (
+                        <span className="flex items-end gap-[2px] h-3 shrink-0">
+                          <span className="w-[2.5px] h-3 bg-[#64D2FF] rounded-full eq-bar-1" />
+                          <span className="w-[2.5px] h-3 bg-[#64D2FF] rounded-full eq-bar-2" />
+                          <span className="w-[2.5px] h-3 bg-[#64D2FF] rounded-full eq-bar-3" />
+                        </span>
+                      ) : (
+                        <VolumeX className="w-3.5 h-3.5 text-white/70 shrink-0" />
+                      )}
+                    </button>
+                  )}
+
+                  {otherReactionEntries.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {otherReactionEntries.map(([emoji, users]) => (
+                        <span
+                          key={emoji}
+                          className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[11px] text-white font-semibold flex items-center gap-1"
+                        >
+                          <span>{emoji}</span>
+                          <span>{(users as string[]).length}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
+              ) : null}
 
               {/* Caption */}
               {story.type !== 'text' && story.caption && (
