@@ -12,8 +12,6 @@ import {
   FileText,
   Film,
   Mic,
-  Phone,
-  Video,
   Search,
   MoreVertical,
   Pin,
@@ -54,7 +52,6 @@ import {
   ForwardMessageModal,
   ChatMediaGalleryModal,
   StarredMessagesModal,
-  CallOverlayModal,
 } from './ChatModals';
 import {
   uploadChatMedia,
@@ -131,10 +128,6 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   const [starredOpen, setStarredOpen] = useState(false);
   const [groupInfoOpen, setGroupInfoOpen] = useState(false);
   const [wallpaperPickerOpen, setWallpaperPickerOpen] = useState(false);
-  const [callState, setCallState] = useState<{ open: boolean; kind: 'voice' | 'video' }>({
-    open: false,
-    kind: 'voice',
-  });
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
 
   useBackHandler(showStickerPicker, () => setShowStickerPicker(false));
@@ -148,7 +141,6 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   useBackHandler(groupInfoOpen, () => setGroupInfoOpen(false));
   useBackHandler(wallpaperPickerOpen, () => setWallpaperPickerOpen(false));
   useBackHandler(Boolean(forwardMsg), () => setForwardMsg(null));
-  useBackHandler(callState.open, () => setCallState((prev) => ({ ...prev, open: false })));
 
   const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPreferences());
 
@@ -748,26 +740,8 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
           </div>
         </div>
 
-        {/* Action Icons: Call, Video, Search, Menu */}
+        {/* Action Icons: Search, Menu */}
         <div className="flex items-center gap-1 shrink-0 relative">
-          <button
-            type="button"
-            onClick={() => setCallState({ open: true, kind: 'voice' })}
-            aria-label="Voice call"
-            title="Voice call"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full glass-btn-ghost flex items-center justify-center cursor-pointer"
-          >
-            <Phone className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setCallState({ open: true, kind: 'video' })}
-            aria-label="Video call"
-            title="Video call"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full glass-btn-ghost flex items-center justify-center cursor-pointer"
-          >
-            <Video className="w-4 h-4" />
-          </button>
           <button
             type="button"
             onClick={() => {
@@ -1517,22 +1491,6 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
           }}
         />
       )}
-
-      <CallOverlayModal
-        open={callState.open}
-        kind={callState.kind}
-        peerName={conversation.participantName}
-        peerAvatarUrl={conversation.avatarUrl}
-        peerColor={conversation.avatarColor || '#0A84FF'}
-        onEndCall={(durationSec) => {
-          setCallState((s) => ({ ...s, open: false }));
-          onSendMessage('', {
-            type: 'call',
-            callKind: callState.kind,
-            duration: durationSec,
-          });
-        }}
-      />
     </div>
   );
 };
