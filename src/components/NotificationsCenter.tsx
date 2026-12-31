@@ -155,8 +155,12 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
             {/* App header row (like WhatsApp / Android / iOS top heads-up banner) */}
             <div className="px-3.5 pt-2.5 pb-1 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="w-4 h-4 rounded-full bg-gradient-to-tr from-[#0A84FF] to-[#64D2FF] flex items-center justify-center shrink-0">
-                  <MessageSquare className="w-2.5 h-2.5 text-white" />
+                <span className="w-4.5 h-4.5 rounded-[6px] bg-black border border-white/15 flex items-center justify-center shrink-0 overflow-hidden shadow-[0_1px_6px_rgba(10,100,255,0.4)]">
+                  <img
+                    src="/assets/aistudio/file_0000000013989211b3d7b9ad635e8963_7cb795ee.png"
+                    alt="Kai Chat"
+                    className="w-full h-full object-contain scale-[1.45]"
+                  />
                 </span>
                 <span className="text-[11px] font-semibold text-white/80 tracking-tight">
                   Kai Chat
