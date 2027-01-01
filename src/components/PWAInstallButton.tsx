@@ -1,0 +1,217 @@
+import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
+import { Download, Share, PlusSquare, Smartphone, Check, X, WifiOff, MoreVertical } from 'lucide-react';
+import { usePWAInstall, useOnlineStatus } from '../utils/pwa';
+import { useBackHandler } from '../utils/backHistory';
+
+interface PWAInstallGuideModalProps {
+  open: boolean;
+  isIOS: boolean;
+  onClose: () => void;
+}
+
+const PWAInstallGuideModal: React.FC<PWAInstallGuideModalProps> = ({ open, isIOS, onClose }) => {
+  useBackHandler(open, onClose, 'pwa-install-guide');
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          onClick={onClose}
+          className="fixed inset-0 z-[10020] bg-black/65 backdrop-blur-md flex items-end sm:items-center justify-center p-3 sm:p-4"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 24, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm glass-modal p-5 space-y-4 text-[#F5F5F7]"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-[12px] bg-[#0A84FF]/20 border border-[#64D2FF]/35 flex items-center justify-center shrink-0">
+                  <Smartphone className="w-4 h-4 text-[#64D2FF]" />
+                </div>
+                <div>
+                  <h3 className="text-[15px] font-semibold tracking-[-0.02em]">Install Kai Chat</h3>
+                  <p className="text-[11px] text-[#F5F5F7]/65">
+                    {isIOS ? 'iPhone & iPad (Safari)' : 'Add to your home screen'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close install instructions"
+                className="w-8 h-8 rounded-full bg-white/8 hover:bg-white/16 border border-white/12 flex items-center justify-center text-[#F5F5F7]/75 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {isIOS ? (
+              <div className="space-y-3 text-xs text-[#F5F5F7]/85">
+                <div className="flex items-start gap-3 p-3 rounded-[16px] bg-white/6 border border-white/10">
+                  <div className="w-7 h-7 rounded-full bg-[#0A84FF]/22 border border-[#64D2FF]/30 flex items-center justify-center shrink-0 mt-0.5">
+                    <Share className="w-3.5 h-3.5 text-[#64D2FF]" />
+                  </div>
+                  <p className="leading-relaxed">
+                    Tap the <strong className="text-white">Share</strong> button at the bottom of Safari.
+                  </p>
+                </div>
+                <div className="flex items-start gap-3 p-3 rounded-[16px] bg-white/6 border border-white/10">
+                  <div className="w-7 h-7 rounded-full bg-[#30D158]/20 border border-[#30D158]/30 flex items-center justify-center shrink-0 mt-0.5">
+                    <PlusSquare className="w-3.5 h-3.5 text-[#30D158]" />
+                  </div>
+                  <p className="leading-relaxed">
+                    Scroll down and tap <strong className="text-white">Add to Home Screen</strong>, then tap <strong className="text-white">Add</strong>.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs text-[#F5F5F7]/85">
+                <div className="flex items-start gap-3 p-3 rounded-[16px] bg-white/6 border border-white/10">
+                  <div className="w-7 h-7 rounded-full bg-[#0A84FF]/22 border border-[#64D2FF]/30 flex items-center justify-center shrink-0 mt-0.5">
+                    <MoreVertical className="w-3.5 h-3.5 text-[#64D2FF]" />
+                  </div>
+                  <p className="leading-relaxed">
+                    Open your browser menu (three dots or address bar install icon).
+                  </p>
+                </div>
+                <div className="flex items-start gap-3 p-3 rounded-[16px] bg-white/6 border border-white/10">
+                  <div className="w-7 h-7 rounded-full bg-[#30D158]/20 border border-[#30D158]/30 flex items-center justify-center shrink-0 mt-0.5">
+                    <Download className="w-3.5 h-3.5 text-[#30D158]" />
+                  </div>
+                  <p className="leading-relaxed">
+                    Tap <strong className="text-white">Install app</strong> or <strong className="text-white">Add to Home screen</strong> for full-screen standalone mode without the browser bar.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full py-2.5 px-4 text-xs font-semibold glass-btn-primary cursor-pointer"
+            >
+              Got it
+            </button>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+};
+
+interface PWAInstallButtonProps {
+  variant?: 'settings-row' | 'compact';
+  onStatusChange?: (message: string) => void;
+}
+
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
+  variant = 'settings-row',
+  onStatusChange,
+}) => {
+  const { canPrompt, isInstalled, isIOS, promptInstall } = usePWAInstall();
+  const [showGuide, setShowGuide] = useState(false);
+
+  const handleClick = async () => {
+    if (canPrompt) {
+      const outcome = await promptInstall();
+      if (outcome === 'accepted') {
+        onStatusChange?.('Kai Chat installed! Launch it from your home screen.');
+      }
+      return;
+    }
+    setShowGuide(true);
+  };
+
+  if (variant === 'compact') {
+    if (isInstalled) return null;
+    return (
+      <>
+        <button
+          type="button"
+          onClick={handleClick}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/16 text-xs font-semibold text-[#F5F5F7]/90 hover:text-white cursor-pointer transition-colors"
+        >
+          <Download className="w-3.5 h-3.5 text-[#64D2FF]" />
+          <span>Install Kai Chat App</span>
+        </button>
+        <PWAInstallGuideModal open={showGuide} isIOS={isIOS} onClose={() => setShowGuide(false)} />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-[12px] bg-[#0A84FF]/18 border border-[#64D2FF]/25 flex items-center justify-center shrink-0">
+            {isInstalled ? (
+              <Check className="w-4 h-4 text-[#30D158]" />
+            ) : (
+              <Smartphone className="w-4 h-4 text-[#64D2FF]" />
+            )}
+          </div>
+          <div className="min-w-0">
+            <p className="text-[13px] font-semibold text-[#F5F5F7]">
+              {isInstalled ? 'Installed as App' : 'Install Kai Chat'}
+            </p>
+            <p className="text-[11px] text-[#F5F5F7]/60">
+              {isInstalled
+                ? 'Running in full-screen standalone mode'
+                : 'Add to your home screen for full-screen mode & alerts'}
+            </p>
+          </div>
+        </div>
+
+        {!isInstalled && (
+          <button
+            type="button"
+            onClick={handleClick}
+            className="px-3.5 py-1.5 rounded-full bg-[#0A84FF]/22 hover:bg-[#0A84FF]/34 border border-[#64D2FF]/35 text-xs font-semibold text-[#64D2FF] hover:text-white flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{canPrompt ? 'Install' : 'How to'}</span>
+          </button>
+        )}
+      </div>
+
+      <PWAInstallGuideModal open={showGuide} isIOS={isIOS} onClose={() => setShowGuide(false)} />
+    </>
+  );
+};
+
+export const OfflineIndicator: React.FC = () => {
+  const isOnline = useOnlineStatus();
+
+  return (
+    <AnimatePresence>
+      {!isOnline && (
+        <motion.div
+          key="offline-indicator"
+          initial={{ opacity: 0, y: -24, scale: 0.94 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -20, scale: 0.94 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+          role="status"
+          aria-live="polite"
+          className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[10010] pointer-events-none px-3.5 py-1.5 rounded-full bg-[#1C1214]/90 backdrop-blur-xl border border-[#FF453A]/45 shadow-[0_8px_28px_rgba(0,0,0,0.55)] flex items-center gap-2 text-[11.5px] font-semibold text-[#FFD2CF] whitespace-nowrap"
+        >
+          <WifiOff className="w-3.5 h-3.5 text-[#FF6961] shrink-0" />
+          <span>You&rsquo;re offline — reconnecting</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};

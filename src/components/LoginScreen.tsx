@@ -16,6 +16,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { KaiChatLogo } from './KaiChatLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   authenticateWithUsernameAndPassword,
   getRecoveryOptions,
@@ -666,15 +667,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           </>
         )}
 
-        {/* Bottom security note & creator credits */}
-        <div className="space-y-1.5 text-center">
-          <div className="flex items-center justify-center gap-2 text-xs text-[#F5F5F7]/50">
-            <Shield className="w-3.5 h-3.5 text-[#64D2FF]" />
-            <span>privacy matters...</span>
+        {/* Bottom security note, install button & creator credits */}
+        <div className="space-y-2.5 text-center">
+          <div className="flex justify-center">
+            <PWAInstallButton variant="compact" />
           </div>
-          <p className="text-[11px] text-[#F5F5F7]/55">
-            Created by <span className="text-[#F5F5F7]/90 font-medium">Utkarsh Singh (warrior)</span>
-          </p>
+          <div className="space-y-1">
+            <div className="flex items-center justify-center gap-2 text-xs text-[#F5F5F7]/50">
+              <Shield className="w-3.5 h-3.5 text-[#64D2FF]" />
+              <span>privacy matters...</span>
+            </div>
+            <p className="text-[11px] text-[#F5F5F7]/55">
+              Created by <span className="text-[#F5F5F7]/90 font-medium">Utkarsh Singh (warrior)</span>
+            </p>
+          </div>
         </div>
       </motion.div>
     </div>

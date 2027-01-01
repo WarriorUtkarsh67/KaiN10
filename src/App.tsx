@@ -13,6 +13,7 @@ import { MobileBottomNav } from './components/MobileBottomNav';
 import { UserProfileCardModal } from './components/UserProfileCardModal';
 import { LiquidBackground } from './components/LiquidBackground';
 import { NotificationToast, NotificationsSheet } from './components/NotificationsCenter';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { sound } from './utils/sound';
 import { AppPreferences, loadAppPreferences, saveAppPreferences } from './utils/preferences';
 import {
@@ -1187,6 +1188,7 @@ export default function App() {
       <MotionConfig reducedMotion="user">
         <div className="relative min-h-dvh w-screen overflow-y-auto overflow-x-hidden text-[#F5F5F7]">
           <LiquidBackground />
+          <OfflineIndicator />
           <div className="relative z-10 min-h-dvh flex flex-col">
             <LoginScreen onLoginSuccess={handleLoginSuccess} />
           </div>
@@ -1211,6 +1213,7 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <div className="relative h-dvh w-screen text-[#F5F5F7] font-sans overflow-hidden flex flex-col select-none">
         <LiquidBackground />
+        <OfflineIndicator />
 
         {/* ======================= DESKTOP (lg+) & TABLET (md..lg) GLASS SHELL ======================= */}
         <div className="relative z-10 hidden md:flex flex-col flex-1 min-h-0 w-full max-w-[1160px] mx-auto px-3 pt-[max(0.75rem,env(safe-area-inset-top))] lg:p-5 gap-3 lg:gap-4 overflow-hidden">

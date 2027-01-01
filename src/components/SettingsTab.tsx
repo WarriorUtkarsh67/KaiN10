@@ -33,6 +33,7 @@ import {
   requestBrowserNotificationPermission,
 } from '../utils/notifications';
 import { CreatorBadge } from './CreatorBadge';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsTabProps {
   currentUser: UserProfile;
@@ -563,7 +564,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
         </motion.section>
 
-        {/* Section 3: Local Storage & Reset (Option 6) */}
+        {/* Section 3b: App Install */}
+        <motion.section
+          initial={{ opacity: 0, y: 17, filter: 'blur(6px)' }}
+          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+          transition={{ type: 'spring', stiffness: 360, damping: 30, delay: 0.1 }}
+          className="glass-panel divide-y divide-white/10 overflow-hidden"
+        >
+          <div className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-[#F5F5F7]/55">
+            App
+          </div>
+          <PWAInstallButton variant="settings-row" onStatusChange={showNotice} />
+        </motion.section>
+
+        {/* Section 4: Local Storage & Reset (Option 6) */}
         <motion.section
           initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }}
           animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
