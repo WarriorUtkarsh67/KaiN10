@@ -8,7 +8,7 @@
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait",
-  "background_color": "#000000",
+  "background_color": "#090C14",
   "theme_color": "#090C14",
   "categories": ["social", "communication"],
   "icons": [
