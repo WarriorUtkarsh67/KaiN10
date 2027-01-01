@@ -16,7 +16,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { KaiChatLogo } from './KaiChatLogo';
-import { PWAInstallButton } from './PWAInstallButton';
+import { PWAInstallButton, APKDownloadButton } from './PWAInstallButton';
 import {
   authenticateWithUsernameAndPassword,
   getRecoveryOptions,
@@ -669,8 +669,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
         {/* Bottom security note, install button & creator credits */}
         <div className="space-y-2.5 text-center">
-          <div className="flex justify-center">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <PWAInstallButton variant="compact" />
+            <APKDownloadButton variant="compact" />
           </div>
           <div className="space-y-1">
             <div className="flex items-center justify-center gap-2 text-xs text-[#F5F5F7]/50">
