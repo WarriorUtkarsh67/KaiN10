@@ -30,6 +30,7 @@ import {
   writeBatch,
   increment,
   deleteField,
+  enableNetwork,
 } from 'firebase/firestore';
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -47,12 +48,25 @@ import {
 // Initialize Firebase App
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
-// CRITICAL: Initialize Firestore with ignoreUndefinedProperties and custom databaseId from config
-export const db = initializeFirestore(app, {
-  ignoreUndefinedProperties: true,
-}, firebaseConfig.firestoreDatabaseId);
+// CRITICAL: Initialize Firestore with ignoreUndefinedProperties, auto long-polling fallback
+// (prevents WebChannel [code=unavailable] failures behind strict proxies/iframes), and custom databaseId
+export const db = initializeFirestore(
+  app,
+  {
+    ignoreUndefinedProperties: true,
+    experimentalAutoDetectLongPolling: true,
+  },
+  firebaseConfig.firestoreDatabaseId
+);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
+
+// Trigger immediate Firestore reconnection when the browser regains connectivity
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    enableNetwork(db).catch(() => {});
+  });
+}
 
 // Explicitly persist Firebase Auth across browser/tab closes
 setPersistence(auth, browserLocalPersistence).catch(() => {
