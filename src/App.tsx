@@ -15,7 +15,7 @@ import { LiquidBackground } from './components/LiquidBackground';
 import { NotificationToast, NotificationsSheet } from './components/NotificationsCenter';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { sound } from './utils/sound';
-import { AppPreferences, loadAppPreferences, saveAppPreferences } from './utils/preferences';
+import { AppPreferences, loadAppPreferences, saveAppPreferences, getHiddenChatIds } from './utils/preferences';
 import {
   BrowserPermissionState,
   loadNotifications,
@@ -1197,7 +1197,10 @@ export default function App() {
     );
   }
 
-  const activeConversation = directConversations.find((c) => c.id === activeChatId) || directConversations[0];
+  const hiddenChatSet = new Set(getHiddenChatIds());
+  const activeConversation =
+    directConversations.find((c) => c.id === activeChatId) ||
+    directConversations.find((c) => !hiddenChatSet.has(c.id));
 
   const desktopTransitionKey =
     currentTab === 'chats'
@@ -1281,6 +1284,11 @@ export default function App() {
                         onDeleteMessage={(msgId) => handleDeleteDirectMessage(activeConversation.id, msgId)}
                         onToggleReaction={(msgId, emoji) => handleToggleDirectReaction(activeConversation.id, msgId, emoji)}
                         onMarkRead={(ids) => handleMarkDirectRead(activeConversation.id, ids)}
+                        onHideChat={(chatId, hidden) => {
+                          if (hidden && activeChatId === chatId) {
+                            setActiveChatId(null);
+                          }
+                        }}
                         registeredUsers={registeredUsers}
                         onInspectUser={handleOpenProfileCard}
                         isParticipantOnline={isUserTrulyOnline(
@@ -1375,6 +1383,11 @@ export default function App() {
                       onDeleteMessage={(msgId) => handleDeleteDirectMessage(activeConversation.id, msgId)}
                       onToggleReaction={(msgId, emoji) => handleToggleDirectReaction(activeConversation.id, msgId, emoji)}
                       onMarkRead={(ids) => handleMarkDirectRead(activeConversation.id, ids)}
+                      onHideChat={(chatId, hidden) => {
+                        if (hidden && activeChatId === chatId) {
+                          setActiveChatId(null);
+                        }
+                      }}
                       onBack={() => setActiveChatId(null)}
                       registeredUsers={registeredUsers}
                       onInspectUser={handleOpenProfileCard}

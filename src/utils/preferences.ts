@@ -64,8 +64,52 @@ export function saveAppPreferences(partial: Partial<AppPreferences>): AppPrefere
   return next;
 }
 
+const HIDDEN_CHATS_KEY = 'kai_hidden_chats';
+
+export function getHiddenChatIds(): string[] {
+  try {
+    const raw = localStorage.getItem(HIDDEN_CHATS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isChatHidden(chatId: string): boolean {
+  return getHiddenChatIds().includes(chatId);
+}
+
+export function setChatHidden(chatId: string, hidden: boolean): string[] {
+  const current = new Set(getHiddenChatIds());
+  if (hidden) {
+    current.add(chatId);
+  } else {
+    current.delete(chatId);
+  }
+  const next = Array.from(current);
+  try {
+    localStorage.setItem(HIDDEN_CHATS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore restricted storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('kai-hidden-chats-changed', { detail: next }));
+  }
+  return next;
+}
+
+export function toggleHideChat(chatId: string): boolean {
+  const nextHidden = !isChatHidden(chatId);
+  setChatHidden(chatId, nextHidden);
+  return nextHidden;
+}
+
 /**
- * Clears local UI caches (per-chat wallpaper/mute overrides and saved UI prefs)
+ * Clears local UI caches (per-chat wallpaper/mute overrides, hidden chats, and saved UI prefs)
  * without logging the user out or deleting Firestore data.
  */
 export function resetLocalChatCaches(): number {
@@ -78,6 +122,7 @@ export function resetLocalChatCaches(): number {
       if (
         k.startsWith('kai_wall_') ||
         k.startsWith('kai_mute_') ||
+        k === HIDDEN_CHATS_KEY ||
         k === PREFS_KEY
       ) {
         keysToRemove.push(k);
@@ -92,6 +137,8 @@ export function resetLocalChatCaches(): number {
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('kai-prefs-changed', { detail: { ...DEFAULT_PREFS } }));
+    window.dispatchEvent(new CustomEvent('kai-hidden-chats-changed', { detail: [] }));
   }
   return cleared;
 }
+

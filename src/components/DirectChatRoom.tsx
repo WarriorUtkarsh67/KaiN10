@@ -25,6 +25,8 @@ import {
   Reply,
   Pencil,
   Forward,
+  EyeOff,
+  Eye,
 } from 'lucide-react';
 import { useBackHandler } from '../utils/backHistory';
 import {
@@ -37,7 +39,12 @@ import {
   isCreator,
 } from '../types';
 import { CreatorBadge } from './CreatorBadge';
-import { AppPreferences, loadAppPreferences } from '../utils/preferences';
+import {
+  AppPreferences,
+  loadAppPreferences,
+  isChatHidden as checkChatHidden,
+  setChatHidden,
+} from '../utils/preferences';
 import { StickerPicker } from './StickerPicker';
 import { MessageAttachment } from './MessageAttachment';
 import { VoiceNoteRecorder } from './VoiceNoteRecorder';
@@ -84,6 +91,7 @@ interface DirectChatRoomProps {
   onMarkRead?: (messageIds: string[]) => void;
   onBack?: () => void;
   onJumpToPost?: (postId: string) => void;
+  onHideChat?: (chatId: string, hidden: boolean) => void;
   isParticipantOnline?: boolean;
   registeredUsers?: UserProfile[];
   onInspectUser?: (user: UserProfile) => void;
@@ -101,6 +109,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   onMarkRead,
   onBack,
   onJumpToPost,
+  onHideChat,
   isParticipantOnline,
   registeredUsers = [],
   onInspectUser,
@@ -167,6 +176,13 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
       return false;
     }
   });
+  const [isHidden, setIsHidden] = useState<boolean>(() => checkChatHidden(conversation.id));
+
+  useEffect(() => {
+    const syncHidden = () => setIsHidden(checkChatHidden(conversation.id));
+    window.addEventListener('kai-hidden-chats-changed', syncHidden);
+    return () => window.removeEventListener('kai-hidden-chats-changed', syncHidden);
+  }, [conversation.id]);
 
   // Reload per-chat local preferences when switching conversations or global prefs change
   useEffect(() => {
@@ -174,6 +190,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
       setWallpaperId(localStorage.getItem(`kai_wall_${conversation.id}`) || appPrefs.defaultWallpaperId || 'default');
       setIsChatMuted(localStorage.getItem(`kai_mute_${conversation.id}`) === '1');
     } catch {}
+    setIsHidden(checkChatHidden(conversation.id));
     setReplyingTo(null);
     setEditingMsg(null);
     setSearchOpen(false);
@@ -241,8 +258,25 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   const recentSentTimestampsRef = useRef<number[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const msgRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  // WhatsApp-style swipe-right-to-reply gesture state
+  const SWIPE_REPLY_TRIGGER = 54;
+  const [swipeMsgId, setSwipeMsgId] = useState<string | null>(null);
+  const [swipeOffset, setSwipeOffset] = useState(0);
+  const swipeStateRef = useRef<{
+    msgId: string;
+    msg: ChatMessage;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lock: 'none' | 'h' | 'v';
+    offset: number;
+    vibrated: boolean;
+  } | null>(null);
+  const swipeFiredRef = useRef(false);
 
   useEffect(() => {
     markedReadRef.current = new Set();
@@ -317,16 +351,41 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
     setPressingMsgId(null);
   };
 
-  const handleMessagePointerDown = (e: React.PointerEvent, msgId: string) => {
+  const resetSwipe = () => {
+    swipeStateRef.current = null;
+    setSwipeMsgId(null);
+    setSwipeOffset(0);
+  };
+
+  const triggerReplyForMessage = (msg: ChatMessage) => {
+    setEditingMsg(null);
+    setActiveActionMsgId(null);
+    setReplyingTo(msg);
+    window.setTimeout(() => textInputRef.current?.focus(), 40);
+  };
+
+  const handleMessagePointerDown = (e: React.PointerEvent, msg: ChatMessage) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     clearLongPress();
     longPressFiredRef.current = false;
+    swipeFiredRef.current = false;
     pressStartPosRef.current = { x: e.clientX, y: e.clientY };
-    setPressingMsgId(msgId);
+    swipeStateRef.current = {
+      msgId: msg.id,
+      msg,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lock: 'none',
+      offset: 0,
+      vibrated: false,
+    };
+    setPressingMsgId(msg.id);
     longPressTimerRef.current = window.setTimeout(() => {
       longPressFiredRef.current = true;
+      swipeStateRef.current = null;
       setPressingMsgId(null);
-      setActiveActionMsgId(msgId);
+      setActiveActionMsgId(msg.id);
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         try {
           navigator.vibrate(15);
@@ -336,12 +395,73 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   };
 
   const handleMessagePointerMove = (e: React.PointerEvent) => {
-    if (!pressStartPosRef.current || !longPressTimerRef.current) return;
-    if (
-      Math.abs(e.clientX - pressStartPosRef.current.x) > 10 ||
-      Math.abs(e.clientY - pressStartPosRef.current.y) > 10
-    ) {
-      clearLongPress();
+    const dx = e.clientX - (pressStartPosRef.current?.x ?? e.clientX);
+    const dy = e.clientY - (pressStartPosRef.current?.y ?? e.clientY);
+
+    if (pressStartPosRef.current && longPressTimerRef.current) {
+      if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+        clearLongPress();
+      }
+    }
+
+    const st = swipeStateRef.current;
+    if (!st || st.pointerId !== e.pointerId || st.lock === 'v') return;
+
+    const sdx = e.clientX - st.startX;
+    const sdy = e.clientY - st.startY;
+
+    if (st.lock === 'none') {
+      if (Math.abs(sdy) > 10 && Math.abs(sdy) >= Math.abs(sdx)) {
+        st.lock = 'v';
+        return;
+      }
+      if (sdx > 12 && sdx > Math.abs(sdy) * 1.2) {
+        st.lock = 'h';
+        clearLongPress();
+        setSwipeMsgId(st.msgId);
+        try {
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        } catch {}
+      } else {
+        return;
+      }
+    }
+
+    const raw = Math.max(0, sdx);
+    const damped = raw <= 68 ? raw : Math.min(86, 68 + (raw - 68) * 0.28);
+    st.offset = damped;
+    setSwipeOffset(damped);
+
+    if (damped >= SWIPE_REPLY_TRIGGER && !st.vibrated) {
+      st.vibrated = true;
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(18);
+        } catch {}
+      }
+    } else if (damped < SWIPE_REPLY_TRIGGER - 6 && st.vibrated) {
+      st.vibrated = false;
+    }
+  };
+
+  const handleMessagePointerEnd = (e: React.PointerEvent) => {
+    clearLongPress();
+    const st = swipeStateRef.current;
+    if (st && st.pointerId === e.pointerId) {
+      const shouldReply = st.lock === 'h' && st.offset >= SWIPE_REPLY_TRIGGER;
+      const targetMsg = st.msg;
+      if (st.lock === 'h' && st.offset > 8) {
+        swipeFiredRef.current = true;
+      }
+      try {
+        if ((e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId)) {
+          (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+        }
+      } catch {}
+      resetSwipe();
+      if (shouldReply) {
+        triggerReplyForMessage(targetMsg);
+      }
     }
   };
 
@@ -365,6 +485,10 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
   };
 
   const handleBubbleClick = (msgId: string) => {
+    if (swipeFiredRef.current) {
+      swipeFiredRef.current = false;
+      return;
+    }
     if (longPressFiredRef.current) {
       longPressFiredRef.current = false;
       return;
@@ -607,6 +731,23 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
       localStorage.setItem(`kai_mute_${conversation.id}`, next ? '1' : '0');
     } catch {}
     showToast(next ? 'Notifications muted for this chat' : 'Notifications unmuted');
+  };
+
+  const handleToggleHideChat = () => {
+    const nextHidden = !isHidden;
+    setChatHidden(conversation.id, nextHidden);
+    setIsHidden(nextHidden);
+    setMenuOpen(false);
+    showToast(
+      nextHidden
+        ? conversation.isGroup
+          ? 'Group moved to Hidden'
+          : 'Chat moved to Hidden'
+        : conversation.isGroup
+        ? 'Group unhidden'
+        : 'Chat unhidden'
+    );
+    onHideChat?.(conversation.id, nextHidden);
   };
 
   const selectWallpaper = (id: string) => {
@@ -854,6 +995,26 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                   )}
                   <span>{isChatMuted ? 'Unmute Chat' : 'Mute Chat'}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={handleToggleHideChat}
+                  className="w-full px-3 py-2 rounded-[12px] hover:bg-white/10 flex items-center gap-2.5 text-white cursor-pointer"
+                >
+                  {isHidden ? (
+                    <Eye className="w-3.5 h-3.5 text-[#64D2FF]" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5 text-[#FF9F0A]" />
+                  )}
+                  <span>
+                    {isHidden
+                      ? conversation.isGroup
+                        ? 'Unhide Group'
+                        : 'Unhide Chat'
+                      : conversation.isGroup
+                      ? 'Hide Group'
+                      : 'Hide Chat'}
+                  </span>
+                </button>
               </motion.div>
             )}
           </AnimatePresence>
@@ -1044,8 +1205,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                     visible={showActionBar}
                     onReact={(emoji) => onToggleReaction?.(msg.id, emoji)}
                     onReply={() => {
-                      setEditingMsg(null);
-                      setReplyingTo(msg);
+                      triggerReplyForMessage(msg);
                     }}
                     onEdit={() => {
                       setReplyingTo(null);
@@ -1078,45 +1238,89 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                   />
                 </div>
 
-                {msg.sticker && !msg.text && !msg.replyToId ? (
-                  <div
-                    onPointerDown={(e) => handleMessagePointerDown(e, msg.id)}
-                    onPointerMove={handleMessagePointerMove}
-                    onPointerUp={clearLongPress}
-                    onPointerCancel={clearLongPress}
-                    onContextMenu={(e) => e.preventDefault()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleBubbleClick(msg.id);
-                    }}
-                    className={`relative flex flex-col cursor-pointer select-none transition-transform duration-200 ${
-                      isMine ? 'items-end' : 'items-start'
-                    } ${isPressing || activeActionMsgId === msg.id ? 'scale-[1.04]' : ''}`}
-                  >
-                    <MessageAttachment message={msg} isMine={isMine} onJumpToPost={onJumpToPost} />
-                    <div className="flex items-center gap-1.5 mt-1 px-1.5 text-[11px] text-[#F5F5F7]/60">
-                      {isStarred && <Star className="w-3 h-3 text-[#FFD60A] fill-current" />}
-                      <span>{formattedTime}</span>
-                      {isMine && (
-                        <CheckCheck className={`w-3.5 h-3.5 ${isSeen ? 'text-[#64D2FF]' : 'text-white/45'}`} />
-                      )}
+                {(() => {
+                  const isSwipingThis = swipeMsgId === msg.id && swipeOffset > 0;
+                  const swipeProgress = isSwipingThis ? Math.min(1, swipeOffset / SWIPE_REPLY_TRIGGER) : 0;
+                  const swipeReady = isSwipingThis && swipeOffset >= SWIPE_REPLY_TRIGGER;
+                  const replyBadge = (
+                    <div
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center transition-colors duration-150 ${
+                        isMine ? '-left-10' : 'left-1.5'
+                      } ${
+                        swipeReady
+                          ? 'bg-[#0A84FF] text-white shadow-[0_0_16px_rgba(10,132,255,0.7)]'
+                          : 'bg-white/14 text-white/80 border border-white/20'
+                      }`}
+                      style={{
+                        opacity: swipeProgress,
+                        transform: `translateY(-50%) scale(${swipeReady ? 1.12 : 0.6 + swipeProgress * 0.4})`,
+                      }}
+                    >
+                      <Reply className="w-4 h-4" />
                     </div>
-                  </div>
-                ) : (
-                  <div
-                    onPointerDown={(e) => handleMessagePointerDown(e, msg.id)}
-                    onPointerMove={handleMessagePointerMove}
-                    onPointerUp={clearLongPress}
-                    onPointerCancel={clearLongPress}
-                    onContextMenu={(e) => e.preventDefault()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleBubbleClick(msg.id);
-                    }}
-                    className={`relative w-full px-3.5 sm:px-4 py-2.5 break-words cursor-pointer select-none ${
-                      isMine ? 'bubble-mine' : 'bubble-other'
-                    } ${isPressing || activeActionMsgId === msg.id ? 'bubble-holding' : ''}`}
-                  >
+                  );
+
+                  if (msg.sticker && !msg.text && !msg.replyToId) {
+                    return (
+                      <div className="relative flex items-center">
+                        {replyBadge}
+                        <div
+                          onPointerDown={(e) => handleMessagePointerDown(e, msg)}
+                          onPointerMove={handleMessagePointerMove}
+                          onPointerUp={handleMessagePointerEnd}
+                          onPointerCancel={handleMessagePointerEnd}
+                          onContextMenu={(e) => e.preventDefault()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleBubbleClick(msg.id);
+                          }}
+                          style={{
+                            transform: isSwipingThis ? `translateX(${swipeOffset}px)` : undefined,
+                            transition: isSwipingThis
+                              ? 'none'
+                              : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                          }}
+                          className={`relative flex flex-col cursor-pointer select-none touch-pan-y ${
+                            isMine ? 'items-end' : 'items-start'
+                          } ${isPressing || activeActionMsgId === msg.id ? 'scale-[1.04]' : ''}`}
+                        >
+                          <MessageAttachment message={msg} isMine={isMine} onJumpToPost={onJumpToPost} />
+                          <div className="flex items-center gap-1.5 mt-1 px-1.5 text-[11px] text-[#F5F5F7]/60">
+                            {isStarred && <Star className="w-3 h-3 text-[#FFD60A] fill-current" />}
+                            <span>{formattedTime}</span>
+                            {isMine && (
+                              <CheckCheck className={`w-3.5 h-3.5 ${isSeen ? 'text-[#64D2FF]' : 'text-white/45'}`} />
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="relative w-full">
+                      {replyBadge}
+                      <div
+                        onPointerDown={(e) => handleMessagePointerDown(e, msg)}
+                        onPointerMove={handleMessagePointerMove}
+                        onPointerUp={handleMessagePointerEnd}
+                        onPointerCancel={handleMessagePointerEnd}
+                        onContextMenu={(e) => e.preventDefault()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleBubbleClick(msg.id);
+                        }}
+                        style={{
+                          transform: isSwipingThis ? `translateX(${swipeOffset}px)` : undefined,
+                          transition: isSwipingThis
+                            ? 'none'
+                            : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        }}
+                        className={`relative w-full px-3.5 sm:px-4 py-2.5 break-words cursor-pointer select-none touch-pan-y ${
+                          isMine ? 'bubble-mine' : 'bubble-other'
+                        } ${isPressing || activeActionMsgId === msg.id ? 'bubble-holding' : ''}`}
+                      >
                     {msg.forwarded && (
                       <div className="flex items-center gap-1 text-[10px] italic text-white/65 mb-1">
                         <Forward className="w-3 h-3" />
@@ -1193,8 +1397,10 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
                         </button>
                       )}
                     </div>
-                  </div>
-                )}
+                    </div>
+                    </div>
+                  );
+                })()}
 
                 <ReactionPills
                   reactions={msg.reactions}
@@ -1384,6 +1590,7 @@ export const DirectChatRoom: React.FC<DirectChatRoomProps> = ({
               </button>
 
               <input
+                ref={textInputRef}
                 type="text"
                 disabled={isMuted}
                 value={inputText}

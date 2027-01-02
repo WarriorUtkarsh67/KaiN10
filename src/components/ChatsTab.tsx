@@ -11,6 +11,10 @@ import {
   Pin,
   VolumeX,
   Bell,
+  EyeOff,
+  Eye,
+  ChevronRight,
+  ArrowLeft,
 } from 'lucide-react';
 import {
   DirectConversation,
@@ -24,6 +28,7 @@ import { CreatorBadge } from './CreatorBadge';
 import { StoriesStrip, CreateStoryModal, StoryViewerModal, groupStoriesByAuthor } from './StoriesView';
 import { CreateGroupModal } from './ChatModals';
 import { useBackHandler } from '../utils/backHistory';
+import { getHiddenChatIds, setChatHidden } from '../utils/preferences';
 import {
   sendFriendRequest,
   acceptFriendRequest,
@@ -76,12 +81,29 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const [createStoryOpen, setCreateStoryOpen] = useState(false);
   const [activeMomentAuthorId, setActiveMomentAuthorId] = useState<string | null>(null);
+  const [hiddenChatIds, setHiddenChatIds] = useState<string[]>(() => getHiddenChatIds());
+  const [showHiddenView, setShowHiddenView] = useState(false);
+  const [rowMenuChatId, setRowMenuChatId] = useState<string | null>(null);
+  const rowLongPressRef = useRef<number | null>(null);
+  const rowLongPressFiredRef = useRef(false);
   const liveMomentGroups = groupStoriesByAuthor(stories, currentUser.username);
   const activeStoryGroup = activeMomentAuthorId
     ? liveMomentGroups.find((g) => g.authorId.toLowerCase() === activeMomentAuthorId.toLowerCase()) || null
     : null;
   const noticeTimerRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    const syncHidden = (ev: Event) => {
+      const detail = (ev as CustomEvent<string[]>).detail;
+      const next = Array.isArray(detail) ? detail : getHiddenChatIds();
+      setHiddenChatIds(next);
+      if (next.length === 0) setShowHiddenView(false);
+    };
+    window.addEventListener('kai-hidden-chats-changed', syncHidden);
+    return () => window.removeEventListener('kai-hidden-chats-changed', syncHidden);
+  }, []);
+
+  useBackHandler(showHiddenView, () => setShowHiddenView(false));
   useBackHandler(activeSubView !== 'chats', () => setActiveSubView('chats'));
   useBackHandler(createGroupOpen, () => setCreateGroupOpen(false));
 
@@ -103,7 +125,13 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
     noticeTimerRef.current = window.setTimeout(() => setActionNotice(null), 3500);
   };
 
+  const hiddenIdSet = new Set(hiddenChatIds);
+  const hiddenConversations = conversations.filter((c) => hiddenIdSet.has(c.id));
+  const hiddenUnreadTotal = hiddenConversations.reduce((acc, c) => acc + (c.unreadCount || 0), 0);
+
   const filteredConversations = conversations.filter((c) => {
+    const isHiddenRow = hiddenIdSet.has(c.id);
+    if (showHiddenView ? !isHiddenRow : isHiddenRow) return false;
     if (chatFilter === 'direct' && c.isGroup) return false;
     if (chatFilter === 'groups' && !c.isGroup) return false;
     return (
@@ -111,6 +139,25 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
       c.lastMessageText.toLowerCase().includes(searchQuery.toLowerCase())
     );
   });
+
+  const handleToggleHideRow = (chat: DirectConversation) => {
+    const currentlyHidden = hiddenIdSet.has(chat.id);
+    const nextHidden = !currentlyHidden;
+    setChatHidden(chat.id, nextHidden);
+    setRowMenuChatId(null);
+    showNotice(
+      nextHidden
+        ? `${chat.isGroup ? 'Group' : 'Chat'} "${chat.participantName}" hidden.`
+        : `${chat.isGroup ? 'Group' : 'Chat'} "${chat.participantName}" unhidden.`
+    );
+  };
+
+  const clearRowLongPress = () => {
+    if (rowLongPressRef.current) {
+      window.clearTimeout(rowLongPressRef.current);
+      rowLongPressRef.current = null;
+    }
+  };
 
   const searchResults = registeredUsers.filter((u) => {
     if (u.username.toLowerCase() === currentUser.username.toLowerCase()) return false;
@@ -256,12 +303,30 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
       {/* SUBVIEW 1: CHATS + GROUPS + STORIES STRIP */}
       {activeSubView === 'chats' && (
         <div className="flex-1 flex flex-col overflow-hidden">
-          <StoriesStrip
-            stories={stories}
-            currentUser={currentUser}
-            onAddStory={() => setCreateStoryOpen(true)}
-            onOpenGroup={(g) => setActiveMomentAuthorId(g.authorId)}
-          />
+          {showHiddenView ? (
+            <div className="px-3.5 py-2.5 shrink-0 border-b border-white/10 bg-white/4 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowHiddenView(false)}
+                className="flex items-center gap-2 text-xs font-semibold text-[#F5F5F7] hover:text-white cursor-pointer"
+              >
+                <span className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/18 flex items-center justify-center">
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </span>
+                <span>Hidden Chats &amp; Groups</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-white/12 text-[10px] font-bold text-[#64D2FF] tabular-nums">
+                  {hiddenConversations.length}
+                </span>
+              </button>
+            </div>
+          ) : (
+            <StoriesStrip
+              stories={stories}
+              currentUser={currentUser}
+              onAddStory={() => setCreateStoryOpen(true)}
+              onOpenGroup={(g) => setActiveMomentAuthorId(g.authorId)}
+            />
+          )}
 
           <div className="px-3.5 py-2.5 space-y-2 shrink-0">
             <div className="flex items-center gap-2">
@@ -318,11 +383,46 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
           </div>
 
           <div className="flex-1 overflow-y-auto px-3 py-1 space-y-1.5">
+            {!showHiddenView && hiddenConversations.length > 0 && !searchQuery.trim() && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRowMenuChatId(null);
+                  setShowHiddenView(true);
+                }}
+                className="w-full h-12 px-3 rounded-[16px] bg-white/6 hover:bg-white/12 border border-white/12 flex items-center justify-between gap-2.5 cursor-pointer transition-colors"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-full bg-[#FF9F0A]/18 border border-[#FF9F0A]/30 flex items-center justify-center shrink-0">
+                    <EyeOff className="w-4 h-4 text-[#FFB340]" />
+                  </div>
+                  <span className="text-[13px] font-semibold text-[#F5F5F7] truncate">
+                    Hidden
+                  </span>
+                  <span className="text-[11px] text-[#F5F5F7]/55 shrink-0">
+                    {hiddenConversations.length} {hiddenConversations.length === 1 ? 'chat' : 'chats'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {hiddenUnreadTotal > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#0A84FF] text-white text-[10px] font-semibold tabular-nums">
+                      {hiddenUnreadTotal}
+                    </span>
+                  )}
+                  <ChevronRight className="w-4 h-4 text-white/45" />
+                </div>
+              </button>
+            )}
+
             {filteredConversations.length === 0 ? (
               <div className="py-12 text-center text-xs text-[#F5F5F7]/55 space-y-3 px-4">
                 <MessageSquare className="w-8 h-8 text-[#F5F5F7]/35 mx-auto" />
                 <p className="font-semibold text-[#F5F5F7]/80">
-                  {chatFilter === 'groups' ? 'No group chats yet.' : 'No active chats yet.'}
+                  {showHiddenView
+                    ? 'No hidden chats or groups here.'
+                    : chatFilter === 'groups'
+                    ? 'No group chats yet.'
+                    : 'No active chats yet.'}
                 </p>
                 <div className="pt-1 flex justify-center gap-2 flex-wrap">
                   {chatFilter === 'groups' && onCreateGroup ? (
@@ -377,6 +477,9 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                   })
                   .map(([k]) => k);
 
+                const isHiddenRow = hiddenIdSet.has(chat.id);
+                const isRowMenuOpen = rowMenuChatId === chat.id;
+
                 return (
                   <motion.div
                     key={chat.id}
@@ -390,8 +493,39 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                       damping: 30,
                       delay: Math.min(idx * 0.03, 0.25),
                     }}
-                    onClick={() => onSelectChat(chat.id)}
-                    className={`h-16 px-3 rounded-[18px] transition-colors cursor-pointer flex items-center gap-3 select-none ${
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setRowMenuChatId((prev) => (prev === chat.id ? null : chat.id));
+                    }}
+                    onPointerDown={(e) => {
+                      if (e.pointerType === 'mouse' && e.button !== 0) return;
+                      rowLongPressFiredRef.current = false;
+                      clearRowLongPress();
+                      rowLongPressRef.current = window.setTimeout(() => {
+                        rowLongPressFiredRef.current = true;
+                        setRowMenuChatId(chat.id);
+                        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                          try {
+                            navigator.vibrate(14);
+                          } catch {}
+                        }
+                      }, 480);
+                    }}
+                    onPointerMove={clearRowLongPress}
+                    onPointerUp={clearRowLongPress}
+                    onPointerCancel={clearRowLongPress}
+                    onClick={() => {
+                      if (rowLongPressFiredRef.current) {
+                        rowLongPressFiredRef.current = false;
+                        return;
+                      }
+                      if (isRowMenuOpen) {
+                        setRowMenuChatId(null);
+                        return;
+                      }
+                      onSelectChat(chat.id);
+                    }}
+                    className={`group relative h-16 px-3 rounded-[18px] transition-colors cursor-pointer flex items-center gap-3 select-none ${
                       isSelected
                         ? 'bg-white/13 border border-white/26 shadow-[inset_0_1px_0_rgba(255,255,255,0.34)]'
                         : 'bg-transparent border border-transparent hover:bg-white/8'
@@ -448,13 +582,67 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
                             {chat.lastMessageText}
                           </p>
                         )}
-                        {chat.unreadCount > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-[#0A84FF] text-white text-[10px] font-semibold shrink-0">
-                            {chat.unreadCount}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {chat.unreadCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#0A84FF] text-white text-[10px] font-semibold shrink-0">
+                              {chat.unreadCount}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleHideRow(chat);
+                            }}
+                            title={
+                              isHiddenRow
+                                ? `Unhide ${chat.isGroup ? 'group' : 'chat'}`
+                                : `Hide ${chat.isGroup ? 'group' : 'chat'}`
+                            }
+                            aria-label={
+                              isHiddenRow
+                                ? `Unhide ${chat.isGroup ? 'group' : 'chat'}`
+                                : `Hide ${chat.isGroup ? 'group' : 'chat'}`
+                            }
+                            className={`w-7 h-7 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                              isHiddenRow
+                                ? 'bg-[#0A84FF]/22 text-[#64D2FF] border border-[#64D2FF]/35 opacity-100 hover:bg-[#0A84FF]/34'
+                                : isRowMenuOpen
+                                ? 'bg-[#FF9F0A]/24 text-[#FFB340] border border-[#FF9F0A]/40 opacity-100'
+                                : 'opacity-0 group-hover:opacity-100 bg-white/10 hover:bg-[#FF9F0A]/25 text-white/70 hover:text-[#FFB340]'
+                            }`}
+                          >
+                            {isHiddenRow ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
                       </div>
                     </div>
+
+                    {isRowMenuOpen && !isHiddenRow && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#151824]/96 backdrop-blur-xl border border-white/22 shadow-[0_10px_28px_rgba(0,0,0,0.65)]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleToggleHideRow(chat)}
+                          className="flex items-center gap-1.5 text-[11px] font-semibold text-[#FFB340] hover:text-white cursor-pointer"
+                        >
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span>Hide {chat.isGroup ? 'Group' : 'Chat'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRowMenuChatId(null)}
+                          aria-label="Cancel"
+                          className="w-5 h-5 rounded-full hover:bg-white/12 flex items-center justify-center text-white/60 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
                   </motion.div>
                 );
               })
