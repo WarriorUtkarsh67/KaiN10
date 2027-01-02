@@ -74,13 +74,17 @@ export function usePWAInstall() {
     try {
       await deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
+      deferredInstallPromptGlobal = null;
+      setDeferredPrompt(null);
+      promptListeners.forEach((cb) => cb(null));
       if (outcome === 'accepted') {
-        deferredInstallPromptGlobal = null;
-        setDeferredPrompt(null);
         setIsInstalled(true);
       }
       return outcome;
     } catch {
+      deferredInstallPromptGlobal = null;
+      setDeferredPrompt(null);
+      promptListeners.forEach((cb) => cb(null));
       return 'unavailable';
     }
   }, [deferredPrompt]);

@@ -113,7 +113,7 @@ const PWAInstallGuideModal: React.FC<PWAInstallGuideModalProps> = ({ open, isIOS
 };
 
 interface PWAInstallButtonProps {
-  variant?: 'settings-row' | 'compact';
+  variant?: 'settings-row' | 'compact' | 'header';
   onStatusChange?: (message: string) => void;
 }
 
@@ -135,20 +135,39 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     setShowGuide(true);
   };
 
+  if (variant === 'header') {
+    if (isInstalled || !canPrompt) return null;
+    return (
+      <button
+        type="button"
+        onClick={handleClick}
+        className="w-full h-9 px-3.5 rounded-full bg-white/10 hover:bg-white/18 backdrop-blur-xl border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_4px_16px_rgba(10,132,255,0.25)] text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-[0.97]"
+      >
+        <Download className="w-3.5 h-3.5 text-[#64D2FF] shrink-0" />
+        <span>Install App</span>
+      </button>
+    );
+  }
+
   if (variant === 'compact') {
     if (isInstalled) return null;
+    if (!canPrompt) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/6 border border-white/12 text-[11px] font-medium text-[#F5F5F7]/70">
+          <Share className="w-3 h-3 text-[#64D2FF] shrink-0" />
+          <span>iPhone: Share → Add to Home Screen</span>
+        </span>
+      );
+    }
     return (
-      <>
-        <button
-          type="button"
-          onClick={handleClick}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/16 text-xs font-semibold text-[#F5F5F7]/90 hover:text-white cursor-pointer transition-colors"
-        >
-          <Download className="w-3.5 h-3.5 text-[#64D2FF]" />
-          <span>Install Kai Chat App</span>
-        </button>
-        <PWAInstallGuideModal open={showGuide} isIOS={isIOS} onClose={() => setShowGuide(false)} />
-      </>
+      <button
+        type="button"
+        onClick={handleClick}
+        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/12 hover:bg-white/20 backdrop-blur-xl border border-white/24 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_4px_16px_rgba(10,132,255,0.24)] text-xs font-semibold text-white cursor-pointer transition-all active:scale-[0.97]"
+      >
+        <Download className="w-3.5 h-3.5 text-[#64D2FF]" />
+        <span>Install App</span>
+      </button>
     );
   }
 
@@ -165,24 +184,36 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           </div>
           <div className="min-w-0">
             <p className="text-[13px] font-semibold text-[#F5F5F7]">
-              {isInstalled ? 'Installed as App' : 'Install Kai Chat'}
+              {isInstalled ? 'Installed as App' : 'Install App'}
             </p>
             <p className="text-[11px] text-[#F5F5F7]/60">
               {isInstalled
                 ? 'Running in full-screen standalone mode'
+                : !canPrompt && isIOS
+                ? 'iPhone: Share → Add to Home Screen'
                 : 'Add to your home screen for full-screen mode & alerts'}
             </p>
           </div>
         </div>
 
-        {!isInstalled && (
+        {!isInstalled && canPrompt && (
           <button
             type="button"
             onClick={handleClick}
             className="px-3.5 py-1.5 rounded-full bg-[#0A84FF]/22 hover:bg-[#0A84FF]/34 border border-[#64D2FF]/35 text-xs font-semibold text-[#64D2FF] hover:text-white flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>{canPrompt ? 'Install' : 'How to'}</span>
+            <span>Install App</span>
+          </button>
+        )}
+
+        {!isInstalled && !canPrompt && (
+          <button
+            type="button"
+            onClick={() => setShowGuide(true)}
+            className="px-3 py-1.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/16 text-[11px] font-semibold text-[#F5F5F7]/80 hover:text-white cursor-pointer shrink-0 transition-colors"
+          >
+            How to
           </button>
         )}
       </div>

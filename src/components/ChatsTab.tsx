@@ -29,6 +29,7 @@ import { StoriesStrip, CreateStoryModal, StoryViewerModal, groupStoriesByAuthor 
 import { CreateGroupModal } from './ChatModals';
 import { useBackHandler } from '../utils/backHistory';
 import { getHiddenChatIds, setChatHidden } from '../utils/preferences';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   sendFriendRequest,
   acceptFriendRequest,
@@ -287,6 +288,10 @@ export const ChatsTab: React.FC<ChatsTabProps> = ({
           </motion.button>
         )}
       </header>
+
+      <div className="lg:hidden px-3.5 pt-2 empty:hidden">
+        <PWAInstallButton variant="header" />
+      </div>
 
       {/* Action Notice */}
       {actionNotice && (

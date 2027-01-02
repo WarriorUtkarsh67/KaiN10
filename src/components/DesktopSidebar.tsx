@@ -4,6 +4,7 @@ import { MessageSquare, User, LogOut, Sparkles, Settings, Bell } from 'lucide-re
 import { AppTab, UserProfile, isCreator } from '../types';
 import { KaiChatLogo } from './KaiChatLogo';
 import { CreatorBadge } from './CreatorBadge';
+import { PWAInstallButton } from './PWAInstallButton';
 import { useLiquidGlassSurface } from './LiquidBackground';
 
 interface DesktopSidebarProps {
@@ -115,6 +116,8 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
             </motion.button>
           )}
         </div>
+
+        <PWAInstallButton variant="header" />
 
         <nav className="space-y-1.5">
           {navItems.map((item, idx) => {
