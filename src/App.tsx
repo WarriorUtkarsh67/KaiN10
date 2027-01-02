@@ -20,7 +20,6 @@ import {
   BrowserPermissionState,
   loadNotifications,
   saveNotifications,
-  clearStoredNotifications,
   isChatMuted,
   playNotificationChime,
   getBrowserNotificationPermission,
@@ -287,7 +286,7 @@ export default function App() {
   const handleMarkAllNotificationsRead = useCallback(() => {
     const user = currentUserRef.current;
     setNotifications((prev) => {
-      const next = prev.map((n) => ({ ...n, read: true }));
+      const next = prev.map((n) => (n.kind === 'message' ? n : { ...n, read: true }));
       if (user?.id) saveNotifications(user.id, next);
       return next;
     });
@@ -304,8 +303,11 @@ export default function App() {
 
   const handleClearNotifications = useCallback(() => {
     const user = currentUserRef.current;
-    setNotifications([]);
-    if (user?.id) clearStoredNotifications(user.id);
+    setNotifications((prev) => {
+      const next = prev.filter((n) => n.kind === 'message');
+      if (user?.id) saveNotifications(user.id, next);
+      return next;
+    });
   }, []);
 
   const handleEnableBrowserAlerts = useCallback(async () => {
@@ -1146,16 +1148,21 @@ export default function App() {
     });
   }, [currentUser?.id, currentTab, activeChatId]);
 
+  const bellNotifications = React.useMemo(
+    () => notifications.filter((n) => n.kind !== 'message'),
+    [notifications]
+  );
+
   const unreadCountTotal = conversationsWithUnread.reduce((sum, c) => sum + c.unreadCount, 0);
-  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
+  const unreadNotificationsCount = bellNotifications.filter((n) => !n.read).length;
+  const totalAppUnread = unreadCountTotal + unreadNotificationsCount;
 
   // Mirror unread count onto browser tab title and installed app icon badge
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    document.title =
-      unreadNotificationsCount > 0 ? `(${unreadNotificationsCount}) Kai Chat` : 'Kai Chat';
-    updateAppBadge(unreadNotificationsCount);
-  }, [unreadNotificationsCount]);
+    document.title = totalAppUnread > 0 ? `(${totalAppUnread}) Kai Chat` : 'Kai Chat';
+    updateAppBadge(totalAppUnread);
+  }, [totalAppUnread]);
 
   useEffect(() => {
     return () => {
@@ -1528,7 +1535,7 @@ export default function App() {
         {/* Notification Center Drawer/Sheet */}
         <NotificationsSheet
           open={notifCenterOpen}
-          notifications={notifications}
+          notifications={bellNotifications}
           browserPermission={browserPermission}
           browserAlertsEnabled={appPrefs.browserNotifications}
           onClose={() => setNotifCenterOpen(false)}

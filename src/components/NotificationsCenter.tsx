@@ -22,7 +22,7 @@ import {
   isBrowserNotificationSupported,
 } from '../utils/notifications';
 
-type NotifFilter = 'all' | 'unread' | 'messages' | 'requests' | 'moments';
+type NotifFilter = 'all' | 'unread' | 'requests' | 'moments';
 
 function getKindMeta(kind: NotificationKind, metaEmoji?: string) {
   switch (kind) {
@@ -365,7 +365,6 @@ interface NotificationsSheetProps {
 const FILTER_TABS: { id: NotifFilter; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'unread', label: 'Unread' },
-  { id: 'messages', label: 'Chats' },
   { id: 'requests', label: 'Requests' },
   { id: 'moments', label: 'Moments' },
 ];
@@ -390,15 +389,19 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({
     if (!open) setFilter('all');
   }, [open]);
 
-  const unreadCount = useMemo(
-    () => notifications.filter((n) => !n.read).length,
+  const bellNotifications = useMemo(
+    () => notifications.filter((n) => n.kind !== 'message'),
     [notifications]
   );
 
+  const unreadCount = useMemo(
+    () => bellNotifications.filter((n) => !n.read).length,
+    [bellNotifications]
+  );
+
   const visibleItems = useMemo(() => {
-    return notifications.filter((n) => {
+    return bellNotifications.filter((n) => {
       if (filter === 'unread') return !n.read;
-      if (filter === 'messages') return n.kind === 'message';
       if (filter === 'requests') return n.kind === 'friend_request';
       if (filter === 'moments') {
         return (
@@ -409,7 +412,7 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({
       }
       return true;
     });
-  }, [notifications, filter]);
+  }, [bellNotifications, filter]);
 
   const showBrowserPrompt =
     isBrowserNotificationSupported() &&
@@ -461,7 +464,7 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({
                       )}
                     </div>
                     <p className="text-[11px] text-white/55">
-                      Messages, requests &amp; Moments activity
+                      Friend requests &amp; Moments activity
                     </p>
                   </div>
                 </div>
@@ -478,7 +481,7 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({
                       <CheckCheck className="w-4 h-4" />
                     </button>
                   )}
-                  {notifications.length > 0 && (
+                  {bellNotifications.length > 0 && (
                     <button
                       type="button"
                       onClick={onClearAll}
@@ -559,7 +562,7 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({
                   <p className="text-xs text-white/50 max-w-[230px] leading-relaxed">
                     {filter === 'unread'
                       ? 'You have read all your recent alerts.'
-                      : 'New messages, friend requests, and Moments activity will appear here.'}
+                      : 'New friend requests and Moments activity will appear here.'}
                   </p>
                 </div>
               ) : (
