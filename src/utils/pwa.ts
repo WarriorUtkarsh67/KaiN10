@@ -5,20 +5,33 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+interface WindowWithInstallPrompt extends Window {
+  __kaiDeferredPrompt?: BeforeInstallPromptEvent | null;
+}
+
 // Capture the event globally if it fires before components mount
-let deferredInstallPromptGlobal: BeforeInstallPromptEvent | null = null;
+let deferredInstallPromptGlobal: BeforeInstallPromptEvent | null =
+  typeof window !== 'undefined'
+    ? (window as WindowWithInstallPrompt).__kaiDeferredPrompt ?? null
+    : null;
 const promptListeners = new Set<(e: BeforeInstallPromptEvent | null) => void>();
+
+function setGlobalPrompt(event: BeforeInstallPromptEvent | null) {
+  deferredInstallPromptGlobal = event;
+  if (typeof window !== 'undefined') {
+    (window as WindowWithInstallPrompt).__kaiDeferredPrompt = event;
+  }
+  promptListeners.forEach((cb) => cb(event));
+}
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
-    deferredInstallPromptGlobal = e as BeforeInstallPromptEvent;
-    promptListeners.forEach((cb) => cb(deferredInstallPromptGlobal));
+    setGlobalPrompt(e as BeforeInstallPromptEvent);
   });
 
   window.addEventListener('appinstalled', () => {
-    deferredInstallPromptGlobal = null;
-    promptListeners.forEach((cb) => cb(null));
+    setGlobalPrompt(null);
   });
 }
 
@@ -44,13 +57,17 @@ function detectAndroid(): boolean {
 
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(
-    deferredInstallPromptGlobal
+    () => deferredInstallPromptGlobal
   );
   const [isInstalled, setIsInstalled] = useState<boolean>(() => detectStandalone());
   const [isIOS] = useState<boolean>(() => detectIOS());
   const [isAndroid] = useState<boolean>(() => detectAndroid());
 
   useEffect(() => {
+    if (deferredInstallPromptGlobal && !deferredPrompt) {
+      setDeferredPrompt(deferredInstallPromptGlobal);
+    }
+
     const onPromptChange = (event: BeforeInstallPromptEvent | null) => {
       setDeferredPrompt(event);
     };
@@ -58,7 +75,7 @@ export function usePWAInstall() {
 
     const onAppInstalled = () => {
       setIsInstalled(true);
-      setDeferredPrompt(null);
+      setGlobalPrompt(null);
     };
     window.addEventListener('appinstalled', onAppInstalled);
 
@@ -73,30 +90,27 @@ export function usePWAInstall() {
       window.removeEventListener('appinstalled', onAppInstalled);
       mq.removeEventListener('change', onDisplayChange);
     };
-  }, []);
+  }, [deferredPrompt]);
 
   const promptInstall = useCallback(async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
-    if (!deferredPrompt) return 'unavailable';
+    const activeEvent = deferredInstallPromptGlobal || deferredPrompt;
+    if (!activeEvent) return 'unavailable';
     try {
-      await deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
-      deferredInstallPromptGlobal = null;
-      setDeferredPrompt(null);
-      promptListeners.forEach((cb) => cb(null));
+      await activeEvent.prompt();
+      const { outcome } = await activeEvent.userChoice;
+      setGlobalPrompt(null);
       if (outcome === 'accepted') {
         setIsInstalled(true);
       }
       return outcome;
     } catch {
-      deferredInstallPromptGlobal = null;
-      setDeferredPrompt(null);
-      promptListeners.forEach((cb) => cb(null));
+      setGlobalPrompt(null);
       return 'unavailable';
     }
   }, [deferredPrompt]);
 
   return {
-    canPrompt: Boolean(deferredPrompt),
+    canPrompt: Boolean(deferredPrompt || deferredInstallPromptGlobal),
     isInstalled,
     isIOS,
     isAndroid,
