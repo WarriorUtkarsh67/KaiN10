@@ -37,12 +37,18 @@ function detectIOS(): boolean {
   return /iPad|iPhone|iPod/.test(ua) && !(window as Window & { MSStream?: unknown }).MSStream;
 }
 
+function detectAndroid(): boolean {
+  if (typeof window === 'undefined') return false;
+  return /Android/i.test(window.navigator.userAgent);
+}
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(
     deferredInstallPromptGlobal
   );
   const [isInstalled, setIsInstalled] = useState<boolean>(() => detectStandalone());
   const [isIOS] = useState<boolean>(() => detectIOS());
+  const [isAndroid] = useState<boolean>(() => detectAndroid());
 
   useEffect(() => {
     const onPromptChange = (event: BeforeInstallPromptEvent | null) => {
@@ -93,6 +99,7 @@ export function usePWAInstall() {
     canPrompt: Boolean(deferredPrompt),
     isInstalled,
     isIOS,
+    isAndroid,
     promptInstall,
   };
 }

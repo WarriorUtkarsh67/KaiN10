@@ -121,8 +121,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   variant = 'settings-row',
   onStatusChange,
 }) => {
-  const { canPrompt, isInstalled, isIOS, promptInstall } = usePWAInstall();
+  const { canPrompt, isInstalled, isIOS, isAndroid, promptInstall } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
+  const [showAndroidTip, setShowAndroidTip] = useState(false);
 
   const handleClick = async () => {
     if (canPrompt) {
@@ -132,26 +133,75 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       }
       return;
     }
+    if (isAndroid) {
+      setShowAndroidTip((prev) => !prev);
+      return;
+    }
     setShowGuide(true);
   };
 
   if (variant === 'header') {
-    if (isInstalled || !canPrompt) return null;
+    if (isInstalled) return null;
+    if (!canPrompt && !isAndroid) return null;
+
     return (
-      <button
-        type="button"
-        onClick={handleClick}
-        className="w-full h-9 px-3.5 rounded-full bg-white/10 hover:bg-white/18 backdrop-blur-xl border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_4px_16px_rgba(10,132,255,0.25)] text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-[0.97]"
-      >
-        <Download className="w-3.5 h-3.5 text-[#64D2FF] shrink-0" />
-        <span>Install App</span>
-      </button>
+      <div className="relative w-full">
+        <button
+          type="button"
+          onClick={handleClick}
+          className="w-full h-9 px-3.5 rounded-full bg-white/10 hover:bg-white/18 backdrop-blur-xl border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_4px_16px_rgba(10,132,255,0.25)] text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-[0.97]"
+        >
+          <Download className="w-3.5 h-3.5 text-[#64D2FF] shrink-0" />
+          <span>Install App</span>
+        </button>
+
+        <AnimatePresence>
+          {showAndroidTip && !canPrompt && (
+            <motion.div
+              initial={{ opacity: 0, y: -6, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.96 }}
+              transition={{ duration: 0.16 }}
+              className="mt-2 px-3 py-2.5 rounded-[16px] bg-[#141724]/96 backdrop-blur-2xl border border-white/20 shadow-[0_10px_28px_rgba(0,0,0,0.6)] text-[11.5px] text-[#F5F5F7]/90 flex items-start justify-between gap-2 text-left"
+            >
+              <span className="leading-snug flex items-start gap-1.5">
+                <MoreVertical className="w-3.5 h-3.5 text-[#64D2FF] shrink-0 mt-0.5" />
+                <span>
+                  Tap Chrome menu (<strong className="text-white">&#8942;</strong>) → <strong className="text-white">&ldquo;Install app&rdquo;</strong>
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAndroidTip(false)}
+                aria-label="Close hint"
+                className="text-white/55 hover:text-white cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     );
   }
 
   if (variant === 'compact') {
     if (isInstalled) return null;
-    if (!canPrompt) {
+
+    if (canPrompt) {
+      return (
+        <button
+          type="button"
+          onClick={handleClick}
+          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/12 hover:bg-white/20 backdrop-blur-xl border border-white/24 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_4px_16px_rgba(10,132,255,0.24)] text-xs font-semibold text-white cursor-pointer transition-all active:scale-[0.97]"
+        >
+          <Download className="w-3.5 h-3.5 text-[#64D2FF]" />
+          <span>Install App</span>
+        </button>
+      );
+    }
+
+    if (isIOS) {
       return (
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/6 border border-white/12 text-[11px] font-medium text-[#F5F5F7]/70">
           <Share className="w-3 h-3 text-[#64D2FF] shrink-0" />
@@ -159,16 +209,48 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         </span>
       );
     }
-    return (
-      <button
-        type="button"
-        onClick={handleClick}
-        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/12 hover:bg-white/20 backdrop-blur-xl border border-white/24 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_4px_16px_rgba(10,132,255,0.24)] text-xs font-semibold text-white cursor-pointer transition-all active:scale-[0.97]"
-      >
-        <Download className="w-3.5 h-3.5 text-[#64D2FF]" />
-        <span>Install App</span>
-      </button>
-    );
+
+    if (isAndroid) {
+      return (
+        <div className="relative inline-flex flex-col items-center">
+          <button
+            type="button"
+            onClick={() => setShowAndroidTip((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/18 backdrop-blur-xl border border-white/20 text-xs font-semibold text-white cursor-pointer transition-all active:scale-[0.97]"
+          >
+            <Download className="w-3.5 h-3.5 text-[#64D2FF]" />
+            <span>Install App</span>
+          </button>
+
+          <AnimatePresence>
+            {showAndroidTip && (
+              <motion.div
+                initial={{ opacity: 0, y: -4, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                transition={{ duration: 0.16 }}
+                className="mt-2 max-w-[260px] px-3 py-2 rounded-[14px] bg-[#141724]/96 backdrop-blur-2xl border border-white/20 shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-[11px] text-[#F5F5F7]/90 flex items-center gap-2 text-left"
+              >
+                <MoreVertical className="w-3.5 h-3.5 text-[#64D2FF] shrink-0" />
+                <span className="leading-snug">
+                  Chrome menu (<strong className="text-white">&#8942;</strong>) → <strong className="text-white">&ldquo;Install app&rdquo;</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAndroidTip(false)}
+                  aria-label="Close hint"
+                  className="text-white/55 hover:text-white cursor-pointer shrink-0"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      );
+    }
+
+    return null;
   }
 
   return (
@@ -191,6 +273,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 ? 'Running in full-screen standalone mode'
                 : !canPrompt && isIOS
                 ? 'iPhone: Share → Add to Home Screen'
+                : !canPrompt && isAndroid
+                ? 'Chrome menu → "Install app"'
                 : 'Add to your home screen for full-screen mode & alerts'}
             </p>
           </div>

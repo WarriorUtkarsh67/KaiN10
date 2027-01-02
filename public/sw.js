@@ -1,12 +1,21 @@
 // Minimal Service Worker for reliable Kai Chat heads-up notifications on Android, iOS PWAs, and desktop.
 // Intentionally does NOT intercept or cache network requests so app data and verification files stay fresh.
 
+const CACHE_NAME = 'kai-chat-v1';
+
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      )
+      .then(() => self.clients.claim())
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {
@@ -104,22 +113,45 @@ const OFFLINE_HTML = `<!doctype html>
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.mode !== 'navigate') return;
+  if (req.method !== 'GET') return;
+
+  let url;
   try {
-    const url = new URL(req.url);
-    if (url.origin !== self.location.origin) return;
-    if (url.pathname.startsWith('/google') && url.pathname.endsWith('.html')) return;
+    url = new URL(req.url);
   } catch {
     return;
   }
+
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/google') && url.pathname.endsWith('.html')) return;
+
+  // Network-first with simple cache fallback for same-origin shell and static assets
   event.respondWith(
-    fetch(req).catch(
-      () =>
-        new Response(OFFLINE_HTML, {
-          status: 503,
-          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    fetch(req)
+      .then((response) => {
+        if (response && response.ok && response.type === 'basic') {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+        }
+        return response;
+      })
+      .catch(() =>
+        caches.match(req).then((cached) => {
+          if (cached) return cached;
+          if (req.mode === 'navigate') {
+            return caches.match('/').then(
+              (home) =>
+                home ||
+                new Response(OFFLINE_HTML, {
+                  status: 503,
+                  headers: { 'Content-Type': 'text/html; charset=utf-8' },
+                })
+            );
+          }
+          return new Response('', { status: 504 });
         })
-    )
+      )
   );
 });
 
