@@ -33,7 +33,7 @@ import {
   requestBrowserNotificationPermission,
 } from '../utils/notifications';
 import { CreatorBadge } from './CreatorBadge';
-import { PWAInstallButton, APKDownloadButton } from './PWAInstallButton';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsTabProps {
   currentUser: UserProfile;
@@ -575,7 +575,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             App
           </div>
           <PWAInstallButton variant="settings-row" onStatusChange={showNotice} />
-          <APKDownloadButton variant="settings-row" />
         </motion.section>
 
         {/* Section 4: Local Storage & Reset (Option 6) */}

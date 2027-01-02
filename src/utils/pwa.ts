@@ -125,6 +125,3 @@ export function useOnlineStatus(): boolean {
   return isOnline;
 }
 
-export const KAI_CHAT_APK_DOWNLOAD_URL =
-  'https://drive.google.com/uc?export=download&id=1Du5Tjav3uZgxKEGxhl65dkbTu1amc51j';
-

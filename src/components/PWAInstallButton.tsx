@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Download, Share, PlusSquare, Smartphone, Check, X, WifiOff, MoreVertical, ExternalLink } from 'lucide-react';
-import { usePWAInstall, useOnlineStatus, KAI_CHAT_APK_DOWNLOAD_URL } from '../utils/pwa';
+import { Download, Share, PlusSquare, Smartphone, Check, X, WifiOff, MoreVertical } from 'lucide-react';
+import { usePWAInstall, useOnlineStatus } from '../utils/pwa';
 import { useBackHandler } from '../utils/backHistory';
 
 interface PWAInstallGuideModalProps {
@@ -328,53 +328,5 @@ export const OfflineIndicator: React.FC = () => {
         </motion.div>
       )}
     </AnimatePresence>
-  );
-};
-
-interface APKDownloadButtonProps {
-  variant?: 'settings-row' | 'compact';
-}
-
-export const APKDownloadButton: React.FC<APKDownloadButtonProps> = ({
-  variant = 'settings-row',
-}) => {
-  if (variant === 'compact') {
-    return (
-      <a
-        href={KAI_CHAT_APK_DOWNLOAD_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#30D158]/12 hover:bg-[#30D158]/22 border border-[#30D158]/30 text-xs font-semibold text-[#7CE599] hover:text-white cursor-pointer transition-colors"
-      >
-        <Download className="w-3.5 h-3.5" />
-        <span>Android APK</span>
-      </a>
-    );
-  }
-
-  return (
-    <div className="px-4 py-3.5 flex items-center justify-between gap-3">
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="w-9 h-9 rounded-[12px] bg-[#30D158]/16 border border-[#30D158]/25 flex items-center justify-center shrink-0">
-          <Download className="w-4 h-4 text-[#30D158]" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-[13px] font-semibold text-[#F5F5F7]">Download Android APK</p>
-          <p className="text-[11px] text-[#F5F5F7]/60">
-            Get the Kai Chat APK installer for Android
-          </p>
-        </div>
-      </div>
-
-      <a
-        href={KAI_CHAT_APK_DOWNLOAD_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="px-3.5 py-1.5 rounded-full bg-[#30D158]/18 hover:bg-[#30D158]/28 border border-[#30D158]/35 text-xs font-semibold text-[#7CE599] hover:text-white flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-      >
-        <span>APK</span>
-        <ExternalLink className="w-3 h-3" />
-      </a>
-    </div>
   );
 };
